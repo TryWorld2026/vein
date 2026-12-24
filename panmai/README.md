@@ -6,6 +6,12 @@ Windows 平台的磁盘空间可视化与清理工具，以原版 [Leech](https:
 - 目标平台：Windows 10/11 x64
 - 技术栈：Blood 0.0.21 + vendored `pkg/ui`（Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
+## 截图
+
+| 地图（液体血管） | 3D 流体检视 |
+|---|---|
+| ![map](docs/screenshots/map.png) | ![flow](docs/screenshots/flow.png) |
+
 ## 功能
 
 1. 扫描时实时绘制的矩形树图（squarified treemap），Win32 `GetFileInformationByHandleEx` 批量读取，多线程扫描

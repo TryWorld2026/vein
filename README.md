@@ -1,5 +1,7 @@
 # Blood 重构项目
 
+![盘脉 · Vein](panmai/docs/screenshots/map.png)
+
 每个产品一个独立子文件夹，互不混放。
 
 | 目录 | 产品 | 说明 |
