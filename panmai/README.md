@@ -1,10 +1,11 @@
 # 盘脉 · Vein
 
-Windows 平台的磁盘空间可视化与清理工具，以原版 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为效果基准，使用 Blood 实现。
+Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为基准实现，使用 [Blood](https://github.com/anomalyco/blood) 编写。
 
-- 界面以中文为主，可切换英文（顶栏 `EN/中` 按钮，或启动时设 `VEIN_LANG=en`）
+- 仓库：<https://github.com/TryWorld2026/vein>
+- 界面以中文为主，可切换英文（顶栏 `EN / 中`，或启动时设 `VEIN_LANG=en`）
 - 目标平台：Windows 10/11 x64
-- 技术栈：Blood 0.0.21 + vendored `pkg/ui`（Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
+- 上游基线：Leech `main` @ `6134bd2b`，Blood 工具链 `0.0.22` + vendored `pkg/ui`（Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
 ## 截图
 
@@ -14,53 +15,151 @@ Windows 平台的磁盘空间可视化与清理工具，以原版 [Leech](https:
 
 ## 功能
 
-1. 扫描时实时绘制的矩形树图（squarified treemap），Win32 `GetFileInformationByHandleEx` 批量读取，多线程扫描
-2. 材质着色器：血液/液体质感（`vessel_fs` 血管液面 + 波动、`halo_fs` 光晕、`flow_fs` 3D 流体追踪），HLSL 在运行时由 `d3dcompiler_47.dll` 编译注册到 UI 材质管线
-3. 3D 剖切追踪视图（`3D` 按钮 / 拖动旋转 / 点击追踪，可用 `--render ... flow` 无窗口导出帧）
-4. 15 类可回收空间分类（Node / Rust / Flutter / Python / Go / Java / Caches / Packages / Models / Trash / Tree 等），最小体积、未修改时长筛选，路径搜索
-5. 回收站清理：单个文件夹或批量勾选 → 审阅确认 → `SHFileOperationW` 移入 Windows 回收站（可撤销，不直接删除）；清理前核对目录身份（卷号/文件号/修改时间），目录在扫描后被替换则拒绝并提示重扫
-6. 卡片操作与快捷键：`打开`（`Ctrl+O`）、`复制路径`（`Ctrl+Alt+C`），`Esc` 返回上级
-7. 安全保护（与上游同步）：裸 Git 仓库及其它 checkout 受保护；`CACHEDIR.TAG` 需校验头与目录项；跳过 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（有被拒目录）时其中的缓存不可清理；Windows 大小写不敏感目录中的 `TARGET` 别名与项目根目录判断
-8. Git worktree 检查：本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，建议保留或可移除
-9. 语言：中文 / English（`tr()` 逐条对照）
-10. `--time` 扫描计时与 `--render` 离屏帧导出，用于回归和性能验证
+- **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，多线程扫描，扫描过程中树图实时生长
+- **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
+- **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
+- **15 类可回收空间**：`node_modules`、Rust 构建、Web 构建、Python 环境、Go 缓存、Java 构建、Flutter 构建、CMake 构建、Terraform、Package downloads、Xcode、AI models、App caches、Trash、Git worktrees；支持最小体积、未修改时长筛选与路径搜索
+- **清理**：单个文件夹或批量勾选 → 审阅 → 两步确认 → `SHFileOperationW` 移入 Windows 回收站（可撤销，不直接删除）
+- **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）与 `移至回收站`
+- **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
+- **中英双语**：全部界面文案逐条对照
+- **离屏渲染与计时**：`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
+
+## 与 Leech 的关系
+
+Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `6134bd2b`。差异集中在平台层：
+
+| 方面 | Leech（macOS） | Vein（Windows） |
+|---|---|---|
+| 扫描 | POSIX / FSEvents 路径 | 原生 Win32 快速扫描 + 回退 `std.sys.Fs` |
+| 材质渲染 | Metal MSL | Direct3D 12 HLSL（同一套视觉效果与材质 ABI） |
+| 删除到回收站 | macOS Trash | `SHFileOperationW(FOF_ALLOWUNDO)` + 目录身份核对 |
+| 根路径 | 默认主目录 / `/` | 默认 `%USERPROFILE%` / `C:\` 整盘模式 |
+| 界面语言 | 英文 | 中文为主，可切英文 |
+
+## 环境要求
+
+- Windows 10/11 x64，支持 Direct3D 12 / DirectComposition 的显卡
+- 构建需要 Blood 工具链（已在 `0.0.22` 验证）
+- 可选：`git`（本地 worktree 检查）、`gh`（GitHub PR 合并状态检查）
+- 运行时不需要联网；`pkg/ui` 及其依赖已 vendored 到 `third_party/blood/`
 
 ## 构建与运行
 
 ```sh
-cd panmai
+git clone https://github.com/TryWorld2026/vein.git
+cd vein/panmai
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-./vein.exe                 # 默认扫描 %USERPROFILE%
-./vein.exe "D:\some\dir"   # 扫描指定目录（C:\ 会按整盘模式显示容量条）
 ```
 
-- 退出：`Esc` 或关闭窗口
-- CLI 参数：
-  - `--time`：不打开窗口，打印扫描耗时、节点数与被拒目录数
-  - `--render <from_s> <to_s> <speed> <every> <mode> [args]`：离屏渲染并把 RGBA 帧写到 stdout（1440×900×4 字节/帧），`mode` 为 `intro` / `flow` / 其他脚本模式
-  - `VEIN_LANG=en` 使用英文界面
+```sh
+./vein.exe                  # 默认扫描 %USERPROFILE%
+./vein.exe "D:\some\dir"    # 扫描指定目录
+./vein.exe "C:\"            # 整盘模式（顶栏显示容量条）
+```
+
+### 操作与快捷键
+
+| 操作 | 说明 |
+|---|---|
+| 顶栏路径 | 点击面包屑切换目录/返回上级 |
+| `Esc` | 返回上级 |
+| `Ctrl+R` | 重新扫描当前根目录 |
+| `Ctrl+O` | 在资源管理器中打开当前选中/聚焦的文件夹 |
+| `Ctrl+Alt+C` | 复制选中/聚焦项路径 |
+| `平面` / `3D` | 地图与 3D 剖切视图切换；3D 中拖动旋转、点击追踪 |
+| 分类行 / `T` 搜索框 | 按类别、最小体积、未修改时长过滤，支持路径关键词 |
+| 勾选框 + `清理` | 批量审阅后两步确认移入回收站 |
+| `EN / 中` | 切换界面语言 |
+| 关闭窗口 | 退出 |
+
+### 命令行参数
+
+```text
+vein.exe [ROOT]                         打开窗口
+vein.exe [ROOT] --time                  只扫描，打印文件/节点/分类体积与耗时
+vein.exe [ROOT] --render FROM TO [SPEED [EVERY [intro|flow]]]
+```
+
+- `--time` 示例输出：
+
+  ```text
+  10 files, 19 nodes, 0 private, 55 MB, 38 MB bloat in 2 items
+  read 5 ms, finish 0 ms
+    0 linked worktrees
+    28 MB  1  node_modules
+    9 MB   1  Rust builds
+  ```
+
+- `--render`：先完整扫描，再按 `FROM..TO` 秒回放脚本（`SPEED` 倍速，`EVERY` 每隔多少帧写一帧），把原始 **BGRA 2880×1800** 帧写到 stdout（1440×900 逻辑点 × 2 DPI）。渲染不会执行任何清理任务。
+
+  ```sh
+  ./vein.exe "D:\some\dir" --render 0 5 2 1 intro \
+    | ffmpeg -f rawvideo -pix_fmt bgra -s 2880x1800 -r 60 -i - out.mp4
+  ```
+
+- `VEIN_LANG=en`：以英文启动（等价于点击顶栏 `EN`）
+
+## 安全模型
+
+- **两步确认**：`移至回收站` → `确认移至回收站`，或批量勾选后先进入审阅列表
+- **目录身份核对**：扫描时记录 `FolderId`（卷号、文件号、修改时间），移动前再次核对；目录在扫描后被替换或不可访问时拒绝执行并提示重新扫描
+- **可撤销**：一律通过 Windows 回收站删除，不使用永久删除 API
+- **缓存保护**（与上游同步）：`CACHEDIR.TAG` 必须通过头部与目录项身份校验；遇到被跳过的 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（存在被拒目录）时其中的缓存不进入可清理列表
+- **Git 保护**：裸仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理；缓存内的独立 checkout 不保护同级缓存；`.git` 大小写变体同样识别
+- **分类边界**：`Cargo.toml` 仅普通文件生效（目录不生效）；CMake 构建排除非文件 Cargo 标记；Windows 大小写不敏感卷上的 `TARGET` 别名通过卷标志（`FILE_CASE_SENSITIVE_INFO`）判断
+- **路径大小写**：Windows 项目根目录判断对 `AppData`、`Windows`、`Program Files` 等做大小写不敏感排除
+
+## 开发与测试
+
+```sh
+cd panmai
+blood check                    # vein 自身应为 0 错误
+blood test vein_tests.blood    # 36 项测试
+blood build -o vein.exe
+```
+
+- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录身份核对、路径/大小写规则、快捷键动作
+- `blood check` 中 vendored `third_party/blood/pkg/ui` 自带的 12 条 `sealed_field_read` 警告为上游既有，不是 vein 代码问题
 
 ## 目录
 
-- `main.blood` — 入口、Win32 窗口初始化、扫描线程、离屏渲染、回收站/资源管理器调用
-- `scan.blood` — Windows 高速扫描器（Win32 目录批读 + 失败回落）
-- `disk.blood` / `bloat.blood` — 磁盘模型、分类规则与回收建议
-- `map.blood` / `flow.blood` — 矩形树图布局与 3D 流体追踪
-- `app.blood` / `bulk.blood` / `worktrees.blood` — 状态机、批量审阅、worktree 检查
-- `look.blood` — 界面绘制（含中英文文案）
-- `liquid.blood` — 材质着色器（HLSL）与材质标记
-- `shots.blood` — 离屏帧导出
-- `recycle_win.c` — 回收站 C shim（`blood_vein_recycle`）
-- `windows.blood` — 路径/UTF-16/时间辅助
-- `vein_tests.blood` — 36 个测试（布局、分类、筛选、worktree、扫描器、目录身份、缓存保护等）
-- `third_party/blood/` — vendored Blood `pkg/ui` 与依赖（MIT），见 [docs/upstream.md](docs/upstream.md)
+```text
+panmai/
+├── main.blood          入口、窗口初始化、扫描线程、离屏渲染、回收站/资源管理器/剪贴板调用
+├── scan.blood          Windows 原生高速扫描器（Win32 目录批读 + 失败回落）
+├── windows.blood       路径/UTF-16/时间/大小写/别名辅助
+├── disk.blood          磁盘模型：分类、角色、缓存保护、目录身份
+├── bloat.blood         15 类回收规则、Windows 项目根判断、Cargo 别名
+├── map.blood           矩形树图布局（squarify）
+├── flow.blood          3D 流体布局与追踪
+├── app.blood           状态机、消息与后台任务
+├── bulk.blood          批量勾选、审阅与回收站任务
+├── look.blood          界面绘制与中英文文案
+├── liquid.blood        HLSL 材质着色器与材质标记
+├── shots.blood         离屏帧导出（intro / flow）
+├── worktrees.blood     Git worktree 检查与建议
+├── recycle_win.c       回收站 C shim（blood_vein_recycle）
+├── vein_tests.blood    36 个测试
+├── package.blood       包清单（FFI 符号、依赖）
+├── workspace.blood     workspace 成员
+├── docs/               windows-feasibility.md（原版分析与移植可行性）、upstream.md（上游基线与同步步骤）、screenshots/
+└── third_party/blood/  vendored Blood pkg/ui 与依赖（含本地 Windows 材质补丁，见 docs/upstream.md）
+```
 
 ## 文档
 
 - [docs/windows-feasibility.md](docs/windows-feasibility.md) — 原版深度分析与 Windows 移植可行性
-- [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单与同步步骤
+- [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单、下次同步步骤
+
+## 已知限制
+
+- macOS 专属路径规则（`~/.Trash`、`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`Trash` 分类仅提示手动清空回收站
+- 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
+- 界面交互测试目前为 `vein_tests.blood` 36 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 仅提供 Windows 构建；Linux/其他平台未维护
 
 ## 许可
 
