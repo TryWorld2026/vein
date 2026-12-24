@@ -20,7 +20,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -509,7 +509,18 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.armed = false
             a.note = ""
             a.needs_admin = false
-            if a.disk.is_dir(c.node) && !a.browse && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
+            if a.disk.is_dir(c.node) && (a.browse || !(a.disk.item_at(c.node) is .Some(_))) { a.picked = .None; a.go(c.node); return }
+            a.picked = .Some(c.node)
+            a.cells[i].splash(x - c.at.x, 150.0)
+        }
+        .SelectAt { x, y } => {
+            if a.reading { return }
+            let .Some(i) = a.target(x, y) else { return }
+            let c = a.cells[i]
+            if a.disk.bytes(c.node) == 0 { return }
+            a.armed = false
+            a.note = ""
+            a.needs_admin = false
             a.picked = .Some(c.node)
             a.cells[i].splash(x - c.at.x, 150.0)
         }

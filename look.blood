@@ -63,7 +63,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
                     .Cancel => .Send(.Leave)
                     .Leave => .Send(.Leave)
-                    .Down { button: .Left, .. } => .Send(.Press { x: e.x, y: e.y })
+                    .Down { button: .Left, .. } => if e.mods.ctrl || e.mods.cmd { .Send(.SelectAt { x: e.x, y: e.y }) } else { .Send(.Press { x: e.x, y: e.y }) }
                     _ => .Pass
                 }
             }
@@ -178,7 +178,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
         if a.browse {
-            v.text("browsehint", tr(a, "点击地图选中文件夹或文件；右侧可进入文件夹或移至回收站", "Click a folder or file to select; enter a folder or move it to Recycle Bin on the right"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
+            v.text("browsehint", tr(a, "点击文件夹进入 · 点击文件查看 · Ctrl+点击文件夹可移至回收站", "Click a folder to open · files to inspect · Ctrl+click a folder for Trash"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
             return
         }
         let search = v.style(ui.Style {
@@ -364,7 +364,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "红色表示可被工具重新构建或下载的内容。", "Red is what your tools can build or download again.") }
         let right = if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
         // Describe the same target that a click opens.
-        if a.browse { left = tr(a, "点击地图选中文件夹或文件，红色是可清理的部分", "Click a folder or file to select; red is what can be cleared") }
+        if a.browse { left = tr(a, "点击文件夹进入 · Ctrl+点击选择文件夹 · 红色是可清理的部分", "Click folders to open · Ctrl+click to select a folder; red is what can be cleared") }
         else if a.filters.trees { left = tr(a, "工作树体积包含源文件，请逐个检查。", "Worktree sizes include source files. Review each one.") }
         else if a.matches_only { left = tr(a, "面积表示匹配文件夹的大小", "Area shows matching folder sizes") }
         else if a.filters.active() { left = tr(a, "红色标出匹配项在完整文件夹中的占比", "Red shows matches in the full folder") }

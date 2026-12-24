@@ -860,7 +860,20 @@ test "browse reaches folders and files and keeps cleanup on the focused folder" 
     assert !b.armed && b.jobs.len() == 1 && (b.jobs[0] is .Trash { node: 2, .. })
 }
 
-test "browsing selects folders on the map so they can be removed directly" {
+priv fn cell_point(a: App, node: u32) -> (f32, f32) {
+    for yy in 0..700u32 {
+        for xx in 0..820u32 {
+            let x = xx.to_f32()
+            let y = yy.to_f32()
+            if a.target(x, y) is .Some(i) {
+                if a.cells[i].node == node { return (x, y) }
+            }
+        }
+    }
+    (0.0, 0.0)
+}
+
+test "browsing opens folders on click and keeps Ctrl+click for direct removal" {
     let d = Disk.new("/x", 0)
     d.merge(one(0, 1, 0))
     d.merge(one(1, 2, 0))
@@ -874,24 +887,16 @@ test "browsing selects folders on the map so they can be removed directly" {
     a.resize(900.0, 640.0)
     a.grew(false)
     assert a.browse && a.disk.can_remove(1)
-    let px = 0.0
-    let py = 0.0
-    for yy in 0..700u32 {
-        for xx in 0..820u32 {
-            let x = xx.to_f32()
-            let y = yy.to_f32()
-            if a.target(x, y) is .Some(i) {
-                if a.cells[i].node == 1 { px = x; py = y }
-            }
-        }
-    }
+    let (px, py) = cell_point(a, 1)
     assert px > 0.0
     a.act(.Press { x: px, y: py })
-    assert a.focus == 0 && a.picked == Option.Some(1)
-    a.act(.Go(1))
     assert a.focus == 1 && a.picked.is_none()
-    a.act(.Pick(1))
-    assert a.picked == Option.Some(1)
+    a.act(.Up)
+    assert a.focus == 0 && a.picked.is_none()
+    for _ in 0..40u64 { let _ = a.advance(1.0 / 60.0) }
+    let (sx, sy) = cell_point(a, 1)
+    a.act(.SelectAt { x: sx, y: sy })
+    assert a.focus == 0 && a.picked == Option.Some(1)
     a.act(.Drain)
     assert a.armed && a.jobs.is_empty()
     a.act(.Drain)
