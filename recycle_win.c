@@ -1,6 +1,8 @@
 // Moves one path to the Windows Recycle Bin, undoable for the user.
 // Uses IFileOperation so paths past MAX_PATH can be recycled too.
-// Returns 0 on success, a Win32/HRESULT error code otherwise, -1 if aborted.
+// Returns 0 on success, a Win32/HRESULT error code otherwise; -1 when the user
+// cancelled, -2 when the path changed or vanished, -3 when the Shell aborted
+// without saying why (usually a protected file inside the folder).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define UNICODE
@@ -104,15 +106,47 @@ static HRESULT vein_shell_item(const wchar_t *path, IShellItem **out) {
 }
 
 static int vein_error_code(HRESULT hr) {
-    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) || hr == E_ABORT) return -1;
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return -1;
+    if (hr == E_ABORT) return -3;
     if (HRESULT_FACILITY(hr) == FACILITY_WIN32) return (int)HRESULT_CODE(hr);
     return (int)hr;
+}
+
+// Asks Windows whether this user may delete the path itself, the same check
+// Explorer makes before moving it to the Recycle Bin. Without it, IFileOperation
+// silently aborts a protected folder and the UI can only guess why. Returns 0
+// when the path looks deletable or the check is inconclusive.
+static int vein_delete_check(const wchar_t *path) {
+    DWORD attrs = GetFileAttributesW(path);
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        DWORD err = GetLastError();
+        return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? -2 : 0;
+    }
+    // Links are removed as links, so let the Shell check their own parent.
+    if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) return 0;
+    HANDLE h = CreateFileW(path, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD err = GetLastError();
+        if (err == ERROR_ACCESS_DENIED) return ERROR_ACCESS_DENIED;
+        if (err == ERROR_SHARING_VIOLATION) return ERROR_SHARING_VIOLATION;
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return -2;
+        return 0;
+    }
+    CloseHandle(h);
+    return 0;
 }
 
 int blood_vein_recycle(const wchar_t *path) {
     if (!path || !path[0]) return -2;
     wchar_t *prefixed = vein_long_path(path);
     const wchar_t *use = prefixed ? prefixed : path;
+
+    int denied = vein_delete_check(use);
+    if (denied != 0) {
+        if (prefixed) free(prefixed);
+        return denied;
+    }
 
     HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     BOOL did_init = SUCCEEDED(init);
@@ -144,6 +178,47 @@ int blood_vein_recycle(const wchar_t *path) {
     if (did_init) CoUninitialize();
     if (prefixed) free(prefixed);
     return SUCCEEDED(hr) ? 0 : vein_error_code(hr);
+}
+
+// Opens another Vein window on `root` with administrator rights so a folder
+// protected by Program Files ACLs can be moved to the Recycle Bin. Returns 0
+// once the elevated window was started, or the Win32 error (1223 when the user
+// dismissed the UAC prompt).
+int blood_vein_elevate_reopen(const wchar_t *root) {
+    if (!root || !root[0]) return ERROR_INVALID_PARAMETER;
+    wchar_t exe[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (n == 0) return (int)GetLastError();
+    if (n >= MAX_PATH) return ERROR_FILENAME_EXCED_RANGE;
+
+    // Quote the path for CommandLineToArgvW; backslashes before the closing
+    // quote must be doubled, or a root like D:\ would escape the quote.
+    size_t len = wcslen(root);
+    size_t trailing = 0;
+    while (trailing < len && root[len - 1 - trailing] == L'\\') trailing++;
+    wchar_t *params = (wchar_t *)malloc((len + 2 * trailing + 4) * sizeof(wchar_t));
+    if (!params) return ERROR_NOT_ENOUGH_MEMORY;
+    params[0] = L'"';
+    memcpy(params + 1, root, len * sizeof(wchar_t));
+    for (size_t i = 0; i < 2 * trailing + 1; i++) params[1 + len + i] = L'\\';
+    params[1 + len + 2 * trailing + 1] = L'"';
+    params[1 + len + 2 * trailing + 2] = 0;
+
+    SHELLEXECUTEINFOW sei;
+    ZeroMemory(&sei, sizeof(sei));
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = params;
+    sei.nShow = SW_SHOWNORMAL;
+    int code = 0;
+    if (!ShellExecuteExW(&sei)) {
+        DWORD err = GetLastError();
+        code = err ? (int)err : 1;
+    }
+    free(params);
+    return code;
 }
 
 // Lists fixed local drives as a double-NUL terminated UTF-16 multi-string.

@@ -29,7 +29,7 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 - **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
 - **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
 - **15 类可回收空间**：`node_modules`、Rust 构建、Web 构建、Python 环境、Go 缓存、Java 构建、Flutter 构建、CMake 构建、Terraform、Package downloads、Xcode、AI models、App caches、Trash、Git worktrees；支持最小体积、未修改时长筛选与路径搜索
-- **清理**：浏览模式下的任意文件夹或 ≥ 1 MB 文件、或清理模式下单个文件夹/批量勾选 → 两步确认（批量先审阅）→ `IFileOperation` 移入 Windows 回收站（可撤销，不直接删除，支持长路径）；`树`（worktree）与 `Trash` 分类不直接删除
+- **清理**：浏览模式下的任意文件夹或 ≥ 1 MB 文件、或清理模式下单个文件夹/批量勾选 → 两步确认（批量先审阅）→ `IFileOperation` 移入 Windows 回收站（可撤销，不直接删除，支持长路径）；`树`（worktree）与 `Trash` 分类不直接删除；受管理员保护的目录会明确提示权限不足，并可在界面内`以管理员身份重新打开`后重试
 - **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）与 `移至回收站`
 - **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
 - **中英双语**：全部界面文案逐条对照
@@ -121,8 +121,10 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 - **两步确认**：`移至回收站` → `确认移至回收站`，或批量勾选后先进入审阅列表
 - **目录身份核对**：扫描时记录 `FolderId`（卷号、文件号、修改时间），移动前再次核对；目录在扫描后被替换、不可访问或身份缺失时拒绝执行并提示重新扫描。≥ 1 MB 的普通文件同样记录文件身份并在移入回收站前核对
+- **失败分类**：`recycle_problem(code)` 把 C 侧返回码译为界面提示：`5` 权限不足、`32` 被占用、`-3` 内容受保护/Shell 中止、`-1` 用户取消、`-2` 身份变化、其余 `recycle-failed:错误码`
 - **可移除范围**：仅限记录了身份的文件夹或 ≥ 1 MB 的文件；根目录、Git worktree、`Trash` 分类不可直接移除（保护与当前视图/筛选无关）；普通文件在两步确认后进入回收站，可随时恢复
 - **可撤销**：通过 Windows 回收站删除，使用 `IFileOperation`（`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING`）；若无法进入回收站会返回错误并在界面提示，不会静默永久删除；长路径通过 Shell PIDL 逐级组合送入回收站
+- **权限不足**：移入前先对目标请求 `DELETE` 权限做预检；无权限（如 `Program Files` 下的受保护目录）时显示“权限不足”并保留目录，不再误报“已取消”。界面提供`以管理员身份重新打开`按钮（UAC 提权后打开原根目录，拒绝或失败时保留提示）；若目录内有子项无法删除导致 Shell 中止，提示内容受保护或被占用，同样提供提权重试。取消 UAC 保持“未获得管理员权限”，目录不会被移动
 - **硬链接**：同一文件的多个名字共享一份物理字节；`≥ 1 MB` 的每个名字都会显示并标明硬链接，可分别移入回收站。移除一个名字时字节归属自动转移给剩余名字，全部名字删除后才从统计中扣除
 - **缓存保护**（与上游同步）：`CACHEDIR.TAG` 必须通过头部与目录项身份校验；遇到被跳过的 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（存在被拒目录）时其中的缓存不进入可清理列表
 - **Git 保护**：裸仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理；缓存内的独立 checkout 不保护同级缓存；`.git` 大小写变体同样识别
@@ -133,7 +135,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 ```sh
 blood check                    # 0 错误
-blood test vein_tests.blood    # 41 项测试
+blood test vein_tests.blood    # 48 项测试
 blood build -o vein.exe
 ```
 
@@ -156,10 +158,10 @@ vein/
 ├── liquid.blood        HLSL 材质着色器与材质标记
 ├── shots.blood         离屏帧导出（intro / flow）
 ├── worktrees.blood     Git worktree 检查与建议
-├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle）与固定盘枚举（blood_vein_fixed_drives）
+├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle；权限预检与 UAC 重开 blood_vein_elevate_reopen）与固定盘枚举（blood_vein_fixed_drives）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源与 build.ps1
-├── vein_tests.blood    41 个测试
+├── vein_tests.blood    48 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md（原版分析与移植可行性）、upstream.md（上游基线与同步步骤）、screenshots/
@@ -175,11 +177,11 @@ vein/
 
 - macOS 专属路径规则（`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`~/.Trash` 名称规则仍保留（`C:\Users\*\ .Trash` 若存在也会归入 `Trash` 并受保护）；`Trash` 分类仅提示手动清空回收站
 - hard link：同一文件的多个名字只计一份字节；≥ 1 MB 的每个名字都会显示并标明硬链接，可分别移除（字节自动归属剩余名字）；小于 1 MB 的硬链接只参与所在文件夹统计，不单独显示
-- 本地盘符上超过 `MAX_PATH`（260）的长路径支持扫描、浏览与移入回收站（Shell PIDL 逐级组合）；UNC 长路径回收不受支持；回收失败会在界面提示
+- 本地盘符上超过 `MAX_PATH`（260）的长路径支持扫描、浏览与移入回收站（Shell PIDL 逐级组合）；UNC 长路径回收不受支持；回收失败会在界面提示原因，受管理员保护的目录可一键以管理员身份重新打开重试
 - worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
 - 固定盘列表与回收执行依赖 Windows shell；打开文件夹/定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面交互测试目前为 `vein_tests.blood` 41 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 界面交互测试目前为 `vein_tests.blood` 48 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
 

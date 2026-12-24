@@ -14,13 +14,13 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Lang }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -77,6 +77,10 @@ pub struct App {
     bulk: Bulk = Bulk {}
     busy: bool = false
     note: str = ""
+    /// The last move failed for lack of rights: offer to reopen Vein elevated.
+    needs_admin: bool = false
+    /// The elevated window started; close this one.
+    quit: bool = false
     /// The large number, on its way to the true one.
     shown: f64 = 0.0
     drained: u64 = 0
@@ -196,8 +200,16 @@ pub fn App.take(mut a: App, move done: Done) {
         .Trashed { node, problem } => {
             if a.bulk.pending > 0 { a.folder_done(node, problem); return }
             a.busy = false
+            a.needs_admin = false
             if problem != "" {
-                    a.note = if problem == "recycle-cancelled" { tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") } else if problem == "recycle-changed" { tr(a, "文件夹已变更或无法访问，请重新扫描后再清理。", "Folder changed or inaccessible. Rescan before cleanup.") } else if problem.starts_with("recycle-failed:") { let code = problem["recycle-failed:".len()..problem.len()]; tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)") } else { move problem }
+                a.needs_admin = problem == "recycle-denied" || problem == "recycle-blocked"
+                a.note = if problem == "recycle-cancelled" { tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") }
+                    else if problem == "recycle-changed" { tr(a, "文件夹已变更或无法访问，请重新扫描后再清理。", "Folder changed or inaccessible. Rescan before cleanup.") }
+                    else if problem == "recycle-denied" { tr(a, "权限不足：此文件夹受管理员保护，需要以管理员身份重新打开盘脉 Vein 才能移除。", "Permission denied: this folder needs administrator rights. Reopen Vein as administrator, then try again.") }
+                    else if problem == "recycle-blocked" { tr(a, "无法移入回收站：文件夹内有受保护或被占用的内容。请关闭占用程序，或以管理员身份重试。", "Could not move to Trash: content is protected or in use. Close the program using it, or try as administrator.") }
+                    else if problem == "recycle-busy" { tr(a, "文件夹正被其他程序使用，请关闭后重试。", "Another program is using this folder. Close it and try again.") }
+                    else if problem.starts_with("recycle-failed:") { let code = problem["recycle-failed:".len()..problem.len()]; tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)") }
+                    else { move problem }
                 return
             }
             let bytes = a.disk.bytes(node)
@@ -208,11 +220,23 @@ pub fn App.take(mut a: App, move done: Done) {
         }
         .Failed { message } => {
             a.busy = false
+            a.needs_admin = false
             a.note = if message == "explorer-failed" {
                 tr(a, "无法打开资源管理器窗口。", "Could not open File Explorer.")
             } else { move message }
         }
         .Opened => { a.busy = false }
+        .Elevated { code } => {
+            a.busy = false
+            if code == 0 {
+                a.needs_admin = false
+                a.quit = true
+            } else if code == 1223 {
+                a.note = tr(a, "未获得管理员权限。", "Administrator permission was not granted.")
+            } else {
+                a.note = tr(a, "无法以管理员身份打开（错误 $code）。", "Could not reopen as administrator (error $code).")
+            }
+        }
     }
 }
 
@@ -322,6 +346,7 @@ fn App.filter_changed(mut a: App) {
     a.picked = .None
     a.hover = .None
     a.note = ""
+    a.needs_admin = false
     a.mouse = .None
     a.past.clear()
     a.zoom = 1.0
@@ -349,7 +374,7 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
     }
     match msg {
-        .Lang => { a.chinese = !a.chinese; a.note = "" }
+        .Lang => { a.chinese = !a.chinese; a.note = ""; a.needs_admin = false }
         .Browse => {
             if a.reading || a.browse { return }
             a.browse = true
@@ -361,7 +386,7 @@ pub fn App.act(mut a: App, msg: Msg) {
         .ClearBulk => { a.bulk = Bulk {} }
         .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
         .MoveBulk => a.move_folders()
-        .FileLocation => { if a.flow.pinned != NONE { a.picked = .Some(a.flow.pinned); a.armed = false; a.note = "" } }
+        .FileLocation => { if a.flow.pinned != NONE { a.picked = .Some(a.flow.pinned); a.armed = false; a.note = ""; a.needs_admin = false } }
         .ReviewList => { a.review = !a.review }
         .ThreeD(on) => {
             if !a.flow.enabled || on == a.flow.open && !a.flow.replay { return }
@@ -399,6 +424,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             let .Some(n) = a.flow_hit(x, y, true) else { return }
             a.armed = false
             a.note = ""
+            a.needs_admin = false
             if a.disk.is_dir(n) && a.disk.item_at(n).is_none() {
                 a.picked = .None
                 a.flow.overview = false
@@ -482,6 +508,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.disk.bytes(c.node) == 0 { return }
             a.armed = false
             a.note = ""
+            a.needs_admin = false
             if a.disk.is_dir(c.node) && !a.browse && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
             a.picked = .Some(c.node)
             a.cells[i].splash(x - c.at.x, 150.0)
@@ -489,6 +516,7 @@ pub fn App.act(mut a: App, msg: Msg) {
         .Go(node) => {
             a.picked = .None
             a.note = ""
+            a.needs_admin = false
             a.hover = .None
             a.mouse = .None
             a.flow.drag = .None
@@ -497,7 +525,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.go(node)
         }
         .Up => {
-            if a.picked is .Some(_) { a.picked = .None; a.armed = false; a.note = ""; return }
+            if a.picked is .Some(_) { a.picked = .None; a.armed = false; a.note = ""; a.needs_admin = false; return }
             a.go(a.disk.parent(a.focus))
         }
         .ResetFilters => {
@@ -538,6 +566,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             // Keep the map and result page in place when inspecting a row.
             a.picked = .Some(node)
             a.note = ""
+            a.needs_admin = false
             for c in mut a.cells { if c.node == node { c.splash(0.0, 150.0) } }
         }
         .Locate => { if a.picked is .Some(node) { a.go(a.disk.parent(node)) } }
@@ -547,6 +576,8 @@ pub fn App.act(mut a: App, msg: Msg) {
             if !a.armed { a.armed = true; return }
             a.armed = false
             a.busy = true
+            a.note = ""
+            a.needs_admin = false
             a.jobs.push(a.disk.trash_job(node))
         }
         .DrainFocus => {
@@ -554,7 +585,16 @@ pub fn App.act(mut a: App, msg: Msg) {
             if !a.armed { a.armed = true; return }
             a.armed = false
             a.busy = true
+            a.note = ""
+            a.needs_admin = false
             a.jobs.push(a.disk.trash_job(a.focus))
+        }
+        .Elevate => {
+            if a.busy || a.reading || !a.needs_admin { return }
+            a.busy = true
+            a.armed = false
+            a.note = tr(a, "正在请求管理员权限…", "Requesting administrator permission…")
+            a.jobs.push(.Elevate { root: a.disk.root.clone() })
         }
         .CopyPath => {
             if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
@@ -602,6 +642,7 @@ fn App.begin_scan(mut a: App, root: str) {
     a.focus = 0
     a.armed = false
     a.note = ""
+    a.needs_admin = false
     a.shown = 0.0
     a.drained = 0
     a.stale = 0.0

@@ -4,6 +4,7 @@ namespace vein
 @target(os: "windows")
 pub shareable extern service RecycleHost {
     fn recycle(@ptr path: [u16]) -> i32 = "blood_vein_recycle";
+    fn elevate(@ptr root: [u16]) -> i32 = "blood_vein_elevate_reopen";
 }
 
 @target(os: "windows")
@@ -144,8 +145,12 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                     let wide = win_wide(path)
                     RecycleHost.recycle(wide.view_of())
                 } else { -2 }
-                let problem = if code == 0 { "" } else if code == -1 { "recycle-cancelled" } else if code == -2 { "recycle-changed" } else { "recycle-failed:$code" }
-                let _ = results.try_send(.Trashed { node, problem })
+                let _ = results.try_send(.Trashed { node, problem: recycle_problem(code) })
+            }
+            .Elevate { root } => {
+                let wide = win_wide(usual_path(root))
+                let code = RecycleHost.elevate(wide.view_of())
+                let _ = results.try_send(.Elevated { code })
             }
             .Reveal { path } => {
                 let cmd = std.sys.command("C:\\Windows\\explorer.exe")
@@ -237,6 +242,7 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
         if again { return true }
         while results.try_recv() is .Ok(done) { app.take(move done); scene.invalidate() }
+        if app.quit { return false }
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.disk, 5_000_000))

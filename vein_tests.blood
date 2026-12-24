@@ -217,6 +217,80 @@ test "one press on Drain only arms it" {
     assert a.jobs.len() == 1
 }
 
+test "move failures keep the system's reason" {
+    assert recycle_problem(0) == ""
+    assert recycle_problem(-1) == "recycle-cancelled"
+    assert recycle_problem(-2) == "recycle-changed"
+    assert recycle_problem(-3) == "recycle-blocked"
+    assert recycle_problem(5) == "recycle-denied"
+    assert recycle_problem(32) == "recycle-busy"
+    assert recycle_problem(31) == "recycle-failed:31"
+}
+
+test "a protected folder stays and offers to reopen Vein as administrator" {
+    let a = with_item(.Node)
+    a.take(.Trashed { node: 1, problem: "recycle-denied" })
+    assert !a.busy && a.needs_admin && !a.quit
+    assert a.disk.bytes(1) == 5_000_000 && a.disk.bytes(0) == 5_000_000
+    assert !a.note.contains("取消") && a.note.contains("管理员")
+    a.act(.Elevate)
+    assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .Elevate { .. })
+    assert a.note.contains("管理员权限")
+    a.take(.Elevated { code: 0 })
+    assert !a.busy && !a.needs_admin && a.quit
+}
+
+test "the permission failure renders its note and admin action" {
+    let a = with_item(.Node)
+    a.resize(1000.0, 700.0)
+    a.take(.Trashed { node: 1, problem: "recycle-denied" })
+    let w = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert a.needs_admin && a.note.contains("管理员")
+    a.picked = .None
+    a.browse = true
+    let wb = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let shb = ui.Window.headless(.Dark)
+    let _ = wb.step_with(a, mut shb, ui.OutlineText {}, draw)
+    assert a.needs_admin && a.browse
+    let b = with_item(.Node)
+    b.resize(1000.0, 700.0)
+    b.picked = .None
+    b.take(.Trashed { node: 1, problem: "recycle-denied" })
+    let wl = ui.Scene.open<Msg>(2048, b.w, b.h)
+    let shl = ui.Window.headless(.Dark)
+    let _ = wl.step_with(b, mut shl, ui.OutlineText {}, draw)
+    assert b.needs_admin && b.note.contains("管理员") && b.disk.bytes(1) == 5_000_000
+}
+
+test "declining the administrator prompt keeps the folder and the offer" {
+    let a = with_item(.Node)
+    a.take(.Trashed { node: 1, problem: "recycle-blocked" })
+    assert a.needs_admin && a.note.contains("受保护或")
+    a.act(.Elevate)
+    a.take(.Elevated { code: 1223 })
+    assert !a.busy && a.needs_admin && !a.quit
+    assert a.note.contains("未获得管理员权限") && a.disk.bytes(1) == 5_000_000
+}
+
+test "a bulk failure marks the permission cause and keeps the folder" {
+    let a = with_item(.Node)
+    a.bulk.nodes = [1]
+    a.bulk.review = true
+    a.move_folders()
+    assert a.busy && a.jobs.len() == 1
+    a.folder_done(1, "recycle-denied")
+    assert !a.busy && a.needs_admin
+    assert a.note.contains("部分需要管理员权限") && a.disk.bytes(1) == 5_000_000
+}
+
+test "elevation is ignored when no permission failure asked for it" {
+    let a = with_item(.Node)
+    a.act(.Elevate)
+    assert !a.busy && a.jobs.is_empty() && !a.quit
+}
+
 test "a drained vessel runs out before the map closes the gap" {
     let a = with_item(.Node)
     a.resize(1000.0, 700.0)
