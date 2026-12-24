@@ -7,7 +7,7 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 | 上游 | 版本 / 提交 | 位置 |
 |---|---|---|
-| `cyriltovena/leech` | `main` @ `6134bd2b`（2026-12 最新） | 纯逻辑与界面代码移植到 `panmai/*.blood` |
+| `cyriltovena/leech` | `main` @ `6134bd2b`（2026-12 最新） | 纯逻辑与界面代码移植到仓库根目录 `*.blood` |
 | `anomalyco/blood` | `main` @ `5103af7e` | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
 
 ## 2026-12 同步记录（6be0d4ef → 6134bd2b）
@@ -44,7 +44,7 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 1. 稀疏克隆上游：`git clone --depth 1 --filter=blob:none --sparse https://github.com/anomalyco/blood.git`，
    `git sparse-checkout set std pkg/ui pkg/abi pkg/verify`（`pkg/ui` 自带 `authority`、`doc`、`handoff`、`render_plan`、`tokens` 子包）。
-2. 覆盖 `panmai/third_party/blood/pkg/{abi,verify,ui}`，更新 `workspace.blood` 成员列表与 `third_party/blood/LICENSE`。
+2. 覆盖 `third_party/blood/pkg/{abi,verify,ui}`，更新 `workspace.blood` 成员列表与 `third_party/blood/LICENSE`。
 3. 重新应用 Windows 材质补丁（仅 3 个文件；与上游 diff 约 180 行）：
    - `pkg/ui/win/d3d12_win.c`：为材质着色器增加独立 PSO 管线（`material_pso[8]`、`MAT_VS_SRC`、`MAT_PS_PRELUDE`、`quad_pso_for`、`ui_gpu_register_material`、`compile_hlsl`）。`DrawCB`/`QuadInst` 维持与上游 ABI 一致。
    - `pkg/ui/win/shell_win.c`：`blood_ui_register_material` 返回槽位号 `1..8`（失败返回 0），与上游 `liquid.blood` 的 `Skin.register` 契约一致。
