@@ -786,6 +786,44 @@ test "browse reaches folders and files and keeps cleanup on the focused folder" 
     assert !b.armed && b.jobs.len() == 1 && (b.jobs[0] is .Trash { node: 2, .. })
 }
 
+test "browsing selects folders on the map so they can be removed directly" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, 2, 0))
+    d.merge(one(1, 3, 0))
+    d.merge(one(2, NONE, 3_000_000))
+    d.merge(one(3, NONE, 1_000_000))
+    d.nodes[1].identity = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d.nodes[2].identity = FolderId { device: 1, ino: 22, seconds: 1, nanos: 0 }
+    d.nodes[3].identity = FolderId { device: 1, ino: 33, seconds: 1, nanos: 0 }
+    let a = App { place: "/x", disk: move d }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    assert a.browse && a.disk.can_remove(1)
+    let px = 0.0
+    let py = 0.0
+    for yy in 0..700u32 {
+        for xx in 0..820u32 {
+            let x = xx.to_f32()
+            let y = yy.to_f32()
+            if a.target(x, y) is .Some(i) {
+                if a.cells[i].node == 1 { px = x; py = y }
+            }
+        }
+    }
+    assert px > 0.0
+    a.act(.Press { x: px, y: py })
+    assert a.focus == 0 && a.picked == Option.Some(1)
+    a.act(.Go(1))
+    assert a.focus == 1 && a.picked.is_none()
+    a.act(.Pick(1))
+    assert a.picked == Option.Some(1)
+    a.act(.Drain)
+    assert a.armed && a.jobs.is_empty()
+    a.act(.Drain)
+    assert !a.armed && a.jobs.len() == 1 && (a.jobs[0] is .Trash { node: 1, .. })
+}
+
 test "trashing a folder wipes descendants and lifts a focus inside it" {
     let d = Disk.new("/x", 0)
     d.merge(one(1, 2, 0))

@@ -178,7 +178,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
         if a.browse {
-            v.text("browsehint", tr(a, "点击地图进入文件夹，点击文件查看；右侧是类型与最大文件", "Click folders to open, files to inspect; types and largest files on the right"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
+            v.text("browsehint", tr(a, "点击地图选中文件夹或文件；右侧可进入文件夹或移至回收站", "Click a folder or file to select; enter a folder or move it to Recycle Bin on the right"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
             return
         }
         let search = v.style(ui.Style {
@@ -364,7 +364,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "红色表示可被工具重新构建或下载的内容。", "Red is what your tools can build or download again.") }
         let right = if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
         // Describe the same target that a click opens.
-        if a.browse { left = tr(a, "点击文件夹进入 · 点击文件查看，红色是可清理的部分", "Click folders to open · files to inspect; red is what can be cleared") }
+        if a.browse { left = tr(a, "点击地图选中文件夹或文件，红色是可清理的部分", "Click a folder or file to select; red is what can be cleared") }
         else if a.filters.trees { left = tr(a, "工作树体积包含源文件，请逐个检查。", "Worktree sizes include source files. Review each one.") }
         else if a.matches_only { left = tr(a, "面积表示匹配文件夹的大小", "Area shows matching folder sizes") }
         else if a.filters.active() { left = tr(a, "红色标出匹配项在完整文件夹中的占比", "Red shows matches in the full folder") }
@@ -820,9 +820,12 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
             if !a.reading && it.kind != .Tree { v.text("age", tr(a, "上次修改 ${age_text_lang(it.age_days(d.now), a.chinese)}", "Last change ${age_text_lang(it.age_days(d.now), a.chinese)}"), font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
             v.text("back", if it.kind == .Tree { tr(a, "仅检查 · 不会移动文件", "Review only · no files will move") } else if d.bloat(node) == 0 { tr(a, "不在当前筛选范围内", "Outside the current filters") } else { remedy_text(a, it.kind) }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
         } else {
-            let back = if a.browse && d.is_dir(node) { tr(a, "浏览模式 · 随时可在“清理”中处理", "Browsing · cleanup is one tab away") }
-                else if d.nodes[node.to_u64()].linked && !d.is_dir(node) { tr(a, "硬链接 · 其他名字共享同一份数据", "Hard link · another name shares these bytes") }
-                else { tr(a, "盘脉无法判断你是否需要它", "Vein cannot tell if you need it") }
+            let back = if a.browse && d.is_dir(node) {
+                if d.can_remove(node) { tr(a, "浏览模式 · 可在下方移至回收站", "Browsing · move to Recycle Bin below") }
+                else { tr(a, "浏览模式 · 受保护，不可直接移除", "Browsing · protected, cannot be removed here") }
+            }
+            else if d.nodes[node.to_u64()].linked && !d.is_dir(node) { tr(a, "硬链接 · 其他名字共享同一份数据", "Hard link · another name shares these bytes") }
+            else { tr(a, "盘脉无法判断你是否需要它", "Vein cannot tell if you need it") }
             v.text("back", back, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
         }
         v.spacer("gap", .Fill, .Fixed(if a.h < 695.0 { 6.0 } else { 12.0 }))

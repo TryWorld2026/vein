@@ -482,7 +482,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.disk.bytes(c.node) == 0 { return }
             a.armed = false
             a.note = ""
-            if a.disk.is_dir(c.node) && (a.browse || !(a.disk.item_at(c.node) is .Some(_))) { a.picked = .None; a.go(c.node); return }
+            if a.disk.is_dir(c.node) && !a.browse && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
             a.picked = .Some(c.node)
             a.cells[i].splash(x - c.at.x, 150.0)
         }
