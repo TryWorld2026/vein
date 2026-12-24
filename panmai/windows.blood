@@ -23,3 +23,23 @@ pub fn win_time(high: u32, low: u32) -> u32 {
 
 /// Reparse points, offline items and cloud placeholders that require a recall stay out of the scan.
 pub fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
+
+/// FileCaseSensitiveInfo is per containing directory. Failure keeps exact-name behavior.
+priv fn win_case_flags(path: str) -> u32 needs { WinScanSys } {
+    if std.os.target_os() != 2 { return 0xFFFF_FFFF }
+    let wide = wide_path(path)
+    let h: u64 = if wide is .Some(w) {
+        provide { WinScanSys } { WinScanSys.create_file_w(w, 0x80, 7, Option.None, 3, 0x0220_0000, 0) }
+    } else { 0xFFFF_FFFF_FFFF_FFFF }
+    if h == 0xFFFF_FFFF_FFFF_FFFF || h == 0 { return 0xFFFF_FFFF }
+    defer { let _ = provide { WinScanSys } { WinScanSys.close_handle(h) } }
+    let info = WinDirBuf { bytes: [0u8; 65_536] }
+    let ok = provide { WinScanSys } { WinScanSys.get_file_information_by_handle_ex(h, 23, mut info, 4) }
+    if ok == 0 { return 0xFFFF_FFFF }
+    std.bytes.load_u32_le(info.bytes[0u64..WIN_BUF], 0)
+}
+
+priv fn win_cargo_alias_marks(aliases: u16, cargo_file: bool, flags: u32) -> u16 {
+    if flags != 0 { return 0 }
+    if cargo_file || (aliases & CARGO) != 0 { aliases } else { 0 }
+}

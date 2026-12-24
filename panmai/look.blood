@@ -49,6 +49,8 @@ priv fn fit<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font, cut: Cut) -> str {
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let (mw, mh) = a.map_size()
+    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenFolder)
+    v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, .CopyPath)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
     v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
@@ -659,7 +661,17 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         v.text("name", fit(mut v, name, w - 36.0, bold, .Middle), font(mut v, 15.0, ui.FACE_SEMIBOLD, 1.0))
         let path = fit(mut v, path_text(a, node), w - 38.0, ui.Font.sized(11.5, ui.FACE_REGULAR), .Front)
         v.text("where", path, font(mut v, 11.5, ui.FACE_REGULAR, 0.68))
-        v.text("size", size_text(d.bytes(node)), font(mut v, 32.0, SERIF, 1.0))
+        v.row("details", ui.Box { w: .Fixed(w - 34.0), align: .Center, gap: 4.0 }) { mut v =>
+            let size = size_text(d.bytes(node))
+            let desktop = std.os.target_os() == 1 || std.os.target_os() == 2
+            let points: f32 = if desktop && d.is_dir(node) && v.measure_text(size, ui.Font.sized(32.0, SERIF)) > w - 190.0 { 22.0 } else { 32.0 }
+            v.text("size", size, font(mut v, points, SERIF, 1.0))
+            if desktop {
+                v.space()
+                if d.is_dir(node) { v.button_box("open", tr(a, "打开", "Open"), .Fixed(if a.chinese { 48.0 } else { 52.0 }), .Fixed(26.0), plain, .OpenFolder) }
+                v.button_box("copy", tr(a, "复制路径", "Copy Path"), .Fixed(if a.chinese { 76.0 } else { 82.0 }), .Fixed(26.0), plain, .CopyPath)
+            }
+        }
         if item is .Some(it) {
             if !a.reading && it.kind != .Tree { v.text("age", tr(a, "上次修改 ${age_text_lang(it.age_days(d.now), a.chinese)}", "Last change ${age_text_lang(it.age_days(d.now), a.chinese)}"), font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
             v.text("back", if it.kind == .Tree { tr(a, "仅检查 · 不会移动文件", "Review only · no files will move") } else if d.bloat(node) == 0 { tr(a, "不在当前筛选范围内", "Outside the current filters") } else { remedy_text(a, it.kind) }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))

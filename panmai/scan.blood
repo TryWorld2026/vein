@@ -75,6 +75,7 @@ priv struct Work { id: u32, path: str }
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) priv struct Listed {
     id: u32
+    identity: FolderId = FolderId {}
     /// Bytes of the small files directly in the folder.
     loose: u64
     files: u32
@@ -86,6 +87,7 @@ priv struct Work { id: u32, path: str }
     links_at: u32
     links_end: u32 = 0
     denied: bool = false
+    skipped: bool = false
 }
 
 /// A subfolder, or a file large enough for a node.
@@ -216,7 +218,9 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
         s.list_slow(job, mut mine, mut out)
         return
     }
-    let me = Listed { id: job.id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    let identity = folder_identity(h, job.path, mut scratch)
+    let me = Listed { id: job.id, identity, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    let aliases: u16 = 0
     loop {
         let ok = provide { WinScanSys } {
             WinScanSys.get_file_information_by_handle_ex(h, WIN_ID_BOTH_DIR, mut scratch.buf, WIN_BUF.to_u32())
@@ -233,6 +237,7 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
             let name_bytes = std.bytes.load_u32_le(src, off + WIN_FIBDI_NAME_LEN).to_u64()
             let units = name_bytes / 2
             let next = std.bytes.load_u32_le(src, off + WIN_FIBDI_NEXT).to_u64()
+            if units > 0 && win_skip(attrs) { me.skipped = true }
             if units > 0 && !win_skip(attrs) {
                 scratch.units.truncate(0)
                 let k: u64 = 0
@@ -246,9 +251,16 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                     let name = std.utf16.utf16_to_utf8_lossy(scratch.units.view_of())
                     let path = join_path(job.path, name)
                     let nb = std.bytes.of_str(name)
-                    let mark = mark_of(nb.view_of())
+                    let is_dir = attrs & WIN_ATTR_DIRECTORY != 0
+                    let mark0 = mark_of(nb.view_of(), !is_dir)
+                    let write = std.bytes.load_u64_le(src, off + WIN_FIBDI_WRITE)
+                    let modified = win_time((write >> 32).to_u32(), (write & 0xFFFF_FFFF).to_u32())
+                    let nanos = ((write % 10_000_000) * 100).to_u32()
+                    let key = std.bytes.load_u64_le(src, off + WIN_FIBDI_FILE_ID)
+                    let mark = if mark0 == CACHE_TAG { if !is_dir && key != 0 && valid_cache_tag(path, key, modified, nanos) { mark0 } else { 0 } } else { mark0 }
                     me.marks = me.marks | mark
-                    if attrs & WIN_ATTR_DIRECTORY != 0 {
+                    if is_dir {
+                        if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                         if name != "$$Recycle.Bin" && name != "System Volume Information" {
                             if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
                             let id = s.next_id.fetch_add(1, .Relaxed)
@@ -256,14 +268,12 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                             mine.push(Work { id, path })
                         }
                     } else {
+                        if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
                         me.files += 1
                         if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
-                        let write = std.bytes.load_u64_le(src, off + WIN_FIBDI_WRITE)
-                        let modified = win_time((write >> 32).to_u32(), (write & 0xFFFF_FFFF).to_u32())
                         me.newest = std.num.max(me.newest, modified)
                         let bytes = std.bytes.load_u64_le(src, off + WIN_FIBDI_END_OF_FILE)
                         // The 64-bit NTFS file id is the same for every hard link of a file.
-                        let key = std.bytes.load_u64_le(src, off + WIN_FIBDI_FILE_ID)
                         let shared = key != 0
                         let id = if bytes >= BIG_FILE {
                             let kid_id = s.next_id.fetch_add(1, .Relaxed)
@@ -282,14 +292,20 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
         }
     }
     let _ = provide { WinScanSys } { WinScanSys.close_handle(h) }
+    if aliases != 0 && !me.denied && !s.stop.load(.Acquire) {
+        me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(job.path))
+    }
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     out.listed.push(me)
 }
 
 /// Lists one folder with std's per-entry calls: the fallback oracle.
-priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) needs { std.sys.Fs } {
+priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) needs { std.sys.Fs, WinScanSys } {
     let me = Listed { id: job.id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    let st_root: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(job.path)?) } catch { std.sys.IoError { .. } => .None }
+    if st_root is .Some(st) { me.identity = stat_identity(st) }
+    let aliases: u16 = 0
     try {
         let entries = std.sys.Fs.list(job.path)?
         for e in entries {
@@ -298,10 +314,12 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
             // Never follow links or junctions: their targets are counted where they really are.
             if e.kind == .Symlink { continue }
             let nb = std.bytes.of_str(name)
-            let mark = mark_of(nb.view_of())
-            me.marks = me.marks | mark
+            let mark0 = mark_of(nb.view_of(), e.kind == .File)
             let path = join_path(job.path, name)
             if e.kind == .Dir {
+                let mark = if mark0 == CACHE_TAG { 0 } else { mark0 }
+                me.marks = me.marks | mark
+                if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                 if name == "$$Recycle.Bin" || name == "System Volume Information" { continue }
                 if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
                 let id = s.next_id.fetch_add(1, .Relaxed)
@@ -311,15 +329,21 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
             }
             if e.kind != .File { continue }
             me.files += 1
-            if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
             let st: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(path)?) } catch { std.sys.IoError { .. } => .None }
             if st is .Some(st) {
-                let modified = std.num.clamp(st.modified.ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
-                me.newest = std.num.max(me.newest, modified)
+                let ns = st.modified.ns
+                let modified = std.num.clamp(ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
+                let rem = ns % 1_000_000_000
+                let nanos = if rem < 0 { rem + 1_000_000_000 } else { rem }
                 let bytes = st.len
                 // NTFS file ids name the same blocks in every hard link. Counting every file
                 // through `links` makes the first name win and the rest cost nothing.
                 let key: u64 = if st.inode != 0 || st.inode_hi != 0 { st.inode } else { 0 }
+                let mark = if mark0 == CACHE_TAG { if key != 0 && valid_cache_tag(path, key, modified, nanos.to_u32()) { mark0 } else { 0 } } else { mark0 }
+                me.marks = me.marks | mark
+                if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
+                if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
+                me.newest = std.num.max(me.newest, modified)
                 let shared = key != 0
                 let id = if bytes >= BIG_FILE {
                     let kid_id = s.next_id.fetch_add(1, .Relaxed)
@@ -330,12 +354,69 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
                     job.id
                 }
                 if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes }) }
+            } else {
+                let mark = if mark0 == CACHE_TAG { 0 } else { mark0 }
+                me.marks = me.marks | mark
+                if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
+                if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
             }
         }
     } catch { std.sys.IoError { .. } => me.denied = true }
+    if aliases != 0 && !me.denied && !s.stop.load(.Acquire) {
+        me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(job.path))
+    }
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     out.listed.push(me)
+}
+
+priv fn stat_identity(st: std.sys.Stat) -> FolderId {
+    if st.inode == 0 && st.inode_hi == 0 { return FolderId {} }
+    let ns = st.modified.ns
+    let rem = ns % 1_000_000_000
+    let seconds = std.num.clamp(ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
+    let nanos = if rem < 0 { rem + 1_000_000_000 } else { rem }
+    FolderId { device: st.dev, ino: st.inode ^ st.inode_hi, seconds, nanos: nanos.to_u32() }
+}
+
+/// Volume serial and file id of an open folder, plus its write time, taken from the handle itself.
+priv fn folder_identity(h: u64, path: str, mut scratch: Scratch) -> FolderId needs { std.sys.Fs, WinScanSys } {
+    let ok = provide { WinScanSys } { WinScanSys.get_file_information_by_handle_ex(h, 18, mut scratch.buf, 24) }
+    if ok != 0 {
+        let src = scratch.buf.bytes[0u64..WIN_BUF]
+        let dev = std.bytes.load_u64_le(src, 0)
+        let low = std.bytes.load_u64_le(src, 8)
+        let high = std.bytes.load_u64_le(src, 16)
+        let basic = provide { WinScanSys } { WinScanSys.get_file_information_by_handle_ex(h, 0, mut scratch.buf, 40) }
+        if basic != 0 {
+            let src2 = scratch.buf.bytes[0u64..WIN_BUF]
+            let write = std.bytes.load_u64_le(src2, 16)
+            let modified = win_time((write >> 32).to_u32(), (write & 0xFFFF_FFFF).to_u32())
+            let nanos = ((write % 10_000_000) * 100).to_u32()
+            return FolderId { device: dev, ino: low ^ high, seconds: modified, nanos }
+        }
+    }
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return FolderId {} }
+    stat_identity(st)
+}
+
+/// CACHEDIR.TAG counts only when the header validates and the file is still the one enumerated.
+priv fn valid_cache_tag(path: str, ino: u64, seconds: u32, nanos: u32) -> bool needs { std.sys.Fs } {
+    let header = "Signature: 8a477f597d28d172789f06886806bc55"
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
+    if st.kind != .File || ino == 0 { return false }
+    if st.inode != ino && (st.inode ^ st.inode_hi) != ino { return false }
+    if st.len < header.len || st.len > 65_536 { return false }
+    let ns = st.modified.ns
+    let secs = std.num.clamp(ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
+    let rem = ns % 1_000_000_000
+    let nsecs = if rem < 0 { rem + 1_000_000_000 } else { rem }
+    if secs != seconds || nsecs.to_u32() != nanos { return false }
+    let data = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return false }
+    let bytes: [u8] = data.view_of()
+    if bytes.len < header.len { return false }
+    for i in 0..header.len { if bytes[i] != header.byte(i) { return false } }
+    true
 }
 
 priv fn join_path(base: str, name: str) -> str {

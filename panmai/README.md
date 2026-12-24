@@ -18,10 +18,12 @@ Windows 平台的磁盘空间可视化与清理工具，以原版 [Leech](https:
 2. 材质着色器：血液/液体质感（`vessel_fs` 血管液面 + 波动、`halo_fs` 光晕、`flow_fs` 3D 流体追踪），HLSL 在运行时由 `d3dcompiler_47.dll` 编译注册到 UI 材质管线
 3. 3D 剖切追踪视图（`3D` 按钮 / 拖动旋转 / 点击追踪，可用 `--render ... flow` 无窗口导出帧）
 4. 15 类可回收空间分类（Node / Rust / Flutter / Python / Go / Java / Caches / Packages / Models / Trash / Tree 等），最小体积、未修改时长筛选，路径搜索
-5. 回收站清理：单个文件夹或批量勾选 → 审阅确认 → `SHFileOperationW` 移入 Windows 回收站（可撤销，不直接删除）
-6. Git worktree 检查：本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，建议保留或可移除
-7. 语言：中文 / English（`tr()` 逐条对照）
-8. `--time` 扫描计时与 `--render` 离屏帧导出，用于回归和性能验证
+5. 回收站清理：单个文件夹或批量勾选 → 审阅确认 → `SHFileOperationW` 移入 Windows 回收站（可撤销，不直接删除）；清理前核对目录身份（卷号/文件号/修改时间），目录在扫描后被替换则拒绝并提示重扫
+6. 卡片操作与快捷键：`打开`（`Ctrl+O`）、`复制路径`（`Ctrl+Alt+C`），`Esc` 返回上级
+7. 安全保护（与上游同步）：裸 Git 仓库及其它 checkout 受保护；`CACHEDIR.TAG` 需校验头与目录项；跳过 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（有被拒目录）时其中的缓存不可清理；Windows 大小写不敏感目录中的 `TARGET` 别名与项目根目录判断
+8. Git worktree 检查：本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，建议保留或可移除
+9. 语言：中文 / English（`tr()` 逐条对照）
+10. `--time` 扫描计时与 `--render` 离屏帧导出，用于回归和性能验证
 
 ## 构建与运行
 
@@ -52,7 +54,7 @@ blood build -o vein.exe
 - `shots.blood` — 离屏帧导出
 - `recycle_win.c` — 回收站 C shim（`blood_vein_recycle`）
 - `windows.blood` — 路径/UTF-16/时间辅助
-- `vein_tests.blood` — 27 个测试（布局、分类、筛选、worktree、扫描器等）
+- `vein_tests.blood` — 36 个测试（布局、分类、筛选、worktree、扫描器、目录身份、缓存保护等）
 - `third_party/blood/` — vendored Blood `pkg/ui` 与依赖（MIT），见 [docs/upstream.md](docs/upstream.md)
 
 ## 文档

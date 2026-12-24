@@ -14,13 +14,13 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str } }
 pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan, Lang }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan, Lang }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -81,6 +81,7 @@ pub struct App {
     /// Seconds that the scan took so far.
     took: f32 = 0.0
     time: f32 = 0.0
+    copy_path: Option<str> = .None
     jobs: Vec<Job> = []
 }
 
@@ -173,7 +174,7 @@ pub fn App.take(mut a: App, move done: Done) {
             if a.bulk.pending > 0 { a.folder_done(node, problem); return }
             a.busy = false
             if problem != "" {
-                a.note = if problem == "recycle-cancelled" { tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") } else if problem.starts_with("recycle-failed:") { let code = problem["recycle-failed:".len()..problem.len()]; tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)") } else { move problem }
+                    a.note = if problem == "recycle-cancelled" { tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") } else if problem == "recycle-changed" { tr(a, "文件夹已变更或无法访问，请重新扫描后再清理。", "Folder changed or inaccessible. Rescan before cleanup.") } else if problem.starts_with("recycle-failed:") { let code = problem["recycle-failed:".len()..problem.len()]; tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)") } else { move problem }
                 return
             }
             let bytes = a.disk.bytes(node)
@@ -282,6 +283,7 @@ pub fn App.act(mut a: App, msg: Msg) {
                 if a.bulk.review { a.bulk.review = false } else { a.bulk = Bulk {} }
                 return
             }
+            .OpenFolder | .CopyPath => return
             .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail => {}
             _ => a.bulk = Bulk {}
         }
@@ -470,7 +472,15 @@ pub fn App.act(mut a: App, msg: Msg) {
             if !a.armed { a.armed = true; return }
             a.armed = false
             a.busy = true
-            a.jobs.push(.Trash { node: it.node, path: a.disk.path(it.node) })
+            a.jobs.push(a.disk.trash_job(it.node))
+        }
+        .OpenFolder | .CopyPath => {
+            if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
+            let node = a.picked ?? a.focus
+            a.armed = false
+            let path = if node == 0 { a.disk.root.clone() } else { a.disk.path(node) }
+            if msg is .CopyPath { a.copy_path = .Some(move path) }
+            else if a.disk.is_dir(node) { a.jobs.push(.OpenFolder { path: move path }) }
         }
         .Reveal => {
             let .Some(node) = a.picked else { return }

@@ -9,6 +9,11 @@ struct Bulk {
     moved: u64 = 0
 }
 
+fn Disk.trash_job(d: Disk, node: u32) -> Job {
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
+    .Trash { node, path: d.path(node), identity }
+}
+
 fn Disk.can_trash(d: Disk, node: u32) -> bool {
     let .Some(ix) = d.item_at(node) else { return false }
     let it = d.items[ix]
@@ -46,7 +51,7 @@ fn App.move_folders(mut a: App) {
     a.bulk.pending = a.bulk.nodes.len()
     a.bulk.failed = 0
     a.bulk.moved = 0
-    for node in a.bulk.nodes { a.jobs.push(.Trash { node, path: a.disk.path(node) }) }
+    for node in a.bulk.nodes { a.jobs.push(a.disk.trash_job(node)) }
 }
 
 /// The worker sends one result per folder. Leave failures on disk and update the
@@ -62,6 +67,6 @@ fn App.folder_done(mut a: App, node: u32, problem: str) {
     let bytes = a.bulk.moved
     let failed = a.bulk.failed
     a.bulk = Bulk {}
-    a.note = if failed == 0 { "${size_text(bytes)} moved to Trash." } else { "${size_text(bytes)} moved · $failed failed." }
+    a.note = if failed == 0 { tr(a, "${size_text(bytes)} 已移到回收站。", "${size_text(bytes)} moved to Trash.") } else { tr(a, "${size_text(bytes)} 已移动 · $failed 个失败。", "${size_text(bytes)} moved · $failed failed.") }
     a.after_trash(bytes)
 }

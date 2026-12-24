@@ -505,3 +505,172 @@ test "Windows uses the selected drive, normalizes separators and skips links and
     assert classify("packages", ".nuget", "me", 0, 0, false) == Option.Some(Kind.Packages)
     assert classify("go-build", "Local", "AppData", 0, 0, false) == Option.Some(Kind.Go)
 }
+
+test "Cargo aliases require known insensitive parent directory metadata" {
+    let aliases = CARGO | WIN_CARGO_TARGET
+    assert win_cargo_alias_marks(aliases, false, 0) == aliases
+    assert win_cargo_alias_marks(WIN_CARGO_TARGET, true, 0) == WIN_CARGO_TARGET
+    assert win_cargo_alias_marks(WIN_CARGO_TARGET, false, 0) == 0
+    assert win_cargo_alias_marks(aliases, true, 1) == 0 // case sensitive
+    assert win_cargo_alias_marks(aliases, true, NONE) == 0 // query unavailable
+    assert classify("TARGET", "app", "", 0, aliases, true) == Option.Some(Kind.Rust)
+    assert classify("TARGET", "app", "", 0, CARGO, true) is .None
+    assert classify("TARGET", "app", "", 0, aliases, false) is .None
+}
+
+test "a Rust build needs a regular Cargo manifest or its own cache tag" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for name in ["valid", "folder"] { put(std.path.join(root, "$name/target/data"))? }
+        put(std.path.join(root, "valid/Cargo.toml"))?
+        std.sys.Fs.make_dir_all(std.path.join(root, "folder/Cargo.toml"))?
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.path(d.items[0].node).ends_with("valid\\target")
+        assert classify("target", "app", "src", CACHE_TAG, CARGO_NON_FILE, true) == Option.Some(Kind.Rust)
+        assert classify("out", "app", "src", CMAKE_CACHE | CARGO_NON_FILE, 0, true) is .None
+    }
+}
+
+test "only a regular cache tag with the specified header identifies a cache" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for name in ["valid", "invalid", "short", "directory"] { put(std.path.join(root, "$name/data"))? }
+        let header = "Signature: 8a477f597d28d172789f06886806bc55\n# cache"
+        let tag: Vec<u8> = []
+        for i in 0..header.len() { tag.push(header.byte(i)) }
+        std.sys.Fs.write(std.path.join(root, "valid/CACHEDIR.TAG"), tag)?
+        put(std.path.join(root, "invalid/CACHEDIR.TAG"))?
+        std.sys.Fs.write(std.path.join(root, "short/CACHEDIR.TAG"), [83, 105, 103])?
+        std.sys.Fs.make_dir_all(std.path.join(root, "directory/CACHEDIR.TAG"))?
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.name(d.items[0].node) == "valid"
+        // Replacing the tag with a different file and the exact header still works; a bad byte does not.
+        let path = std.path.join(root, "valid/CACHEDIR.TAG")
+        std.sys.Fs.rename(path.clone(), std.path.join(root, "valid/old-tag"))?
+        let exact: Vec<u8> = []
+        for i in 0..43u64 { exact.push(header.byte(i)) }
+        std.sys.Fs.write(path.clone(), exact.clone())?
+        assert read_disk(root).items.len() == 1
+        exact[42] = 0
+        std.sys.Fs.write(path, exact)?
+        assert read_disk(root).items.is_empty()
+    }
+}
+
+test "skipped entries protect ancestor caches without counting as denied" {
+    let d = Disk.new("/x", 0)
+    let child = one(2, NONE, 7)
+    child.listed[0].skipped = true
+    d.merge(move child)
+    let cache = one(1, 2, 10)
+    cache.listed[0].marks = CACHE_TAG
+    d.merge(move cache)
+    d.merge(one(0, 1, 100))
+    d.finish()
+    assert d.denied == 0 && d.bytes(1) == 17
+    assert d.items.is_empty() && !d.can_trash(1)
+}
+
+test "an independent checkout protects the enclosing cache but not its siblings" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        assert run_tool("git", ["init", "-q", std.path.join(root, ".next/sub/repo")]) == ""
+        put(std.path.join(root, ".next/sub/repo/uncommitted.txt"))?
+        assert run_tool("git", ["init", "--bare", "-q", std.path.join(root, ".turbo/backup.git")]) == ""
+        put(std.path.join(root, ".parcel-cache/nested/.GiT/config"))?
+        put(std.path.join(root, ".svelte-kit/sub/.git"))?
+        put(std.path.join(root, ".nuxt/HEAD"))?
+        put(std.path.join(root, ".nuxt/file"))?
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.trees.is_empty()
+        assert d.name(d.items[0].node) == ".nuxt" && d.can_trash(d.items[0].node)
+    }
+}
+
+test "Finder and copy use the full path and disarm Trash" {
+    if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
+    let a = with_item(.Node)
+    a.place = "~"
+    a.act(.Drain)
+    a.act(.CopyPath)
+    assert !a.armed && a.copy_path == Option.Some("/x/f1")
+    a.act(.Drain)
+    a.act(.OpenFolder)
+    assert !a.armed && a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x/f1" }
+    a.disk.nodes[1].dir = false
+    a.act(.OpenFolder)
+    assert a.jobs.len() == 1
+    a.picked = .None
+    a.act(.CopyPath)
+    assert a.copy_path == Option.Some("/x")
+}
+
+test "Windows root checks use whole folder names regardless of case" {
+    assert windows_project_root("C:/")
+    assert windows_project_root("D:/src/LibraryClients")
+    assert windows_project_root("D:/src/LIBRARYclients/AppDataTools")
+    for folder in ["Library", "liBRary", "aPPdata", "Windows", "Program Files", "PROGRAM FILES (x86)", "ProgramData", "SYSTEM", "extensions", "NODE_MODULES", ".hidden", "Editor.APP"] {
+        assert !windows_project_root("D:/src/$folder")
+        assert !windows_project_root("D:/src/$folder/libraryClients")
+    }
+}
+
+test "cleanup checks the scanned directory identity before moving a path" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put(std.path.join(root, ".next/file"))?
+        let d = read_disk(root)
+        assert d.items.len() == 1
+        let cache_node = d.items[0].node
+        assert d.items[0].identity.ino != 0 && d.items[0].identity.device != 0
+        let single = App { place: root.clone(), disk: read_disk(root) }
+        single.act(.Pick(cache_node))
+        single.act(.Drain)
+        single.act(.Drain)
+        let job = single.jobs[0].clone()
+        let .Trash { path, identity, .. } = job else { assert false; return }
+        assert same_folder(path.clone(), identity)
+        assert !same_folder(path.clone(), FolderId {})
+        assert !same_folder(path.clone(), FolderId { device: identity.device + 1, ..identity })
+        assert !same_folder(path.clone(), FolderId { ino: identity.ino + 1, ..identity })
+        assert !same_folder(path.clone(), FolderId { nanos: identity.nanos + 1, ..identity })
+        let a = App { place: root.clone(), disk: move d }
+        a.act(.ToggleFolder(cache_node))
+        a.act(.ReviewBulk)
+        a.act(.MoveBulk)
+        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path.clone(), bulk_id)
+        put(std.path.join(root, ".next/new-file"))?
+        assert !same_folder(path.clone(), identity)
+        let fresh = read_disk(root)
+        let identity = fresh.items[0].identity
+        assert same_folder(path.clone(), identity)
+        std.sys.Fs.rename(path.clone(), std.path.join(root, "previous"))?
+        assert !same_folder(path.clone(), identity)
+        std.sys.Fs.make_dir_all(path.clone())?
+        put(std.path.join(root, ".next/new-data"))?
+        assert !same_folder(path.clone(), identity)
+    }
+}
+
+test "folder shortcuts target the current map folder without an inspector" {
+    if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
+    let a = with_item(.Node)
+    a.picked = .None
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    scene.input_with(mut a, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true, opt: true } }, draw, test_action)
+    assert a.copy_path == Option.Some("/x")
+    scene.input_with(mut a, .Key { key: .Char { ch: 'o' }, mods: ui.Mods { cmd: true } }, draw, test_action)
+    assert a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x" }
+}

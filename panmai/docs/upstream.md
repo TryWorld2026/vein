@@ -7,8 +7,18 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 | 上游 | 版本 / 提交 | 位置 |
 |---|---|---|
-| `cyriltovena/leech` | `main` @ `6be0d4ef`（2026-12 最新） | 纯逻辑与界面代码移植到 `panmai/*.blood` |
+| `cyriltovena/leech` | `main` @ `6134bd2b`（2026-12 最新） | 纯逻辑与界面代码移植到 `panmai/*.blood` |
 | `anomalyco/blood` | `main` @ `5103af7e` | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
+
+## 2026-12 同步记录（6be0d4ef → 6134bd2b）
+
+已并入的 Leech 更新：
+- 安全：清理前用 `FolderId`（卷号/文件号/修改时间）核对扫描时的目录，路径被替换则拒绝并提示重扫；`OpenFolder` / `CopyPath` 动作与 `Ctrl+O` / `Ctrl+Alt+C` 快捷键
+- 扫描：`CACHEDIR.TAG` 校验头与目录项身份；跳过挂载/云占位条目（Windows 上为 reparse point/cloud attributes）时保护祖先缓存；不完整扫描中的缓存不进入可清理列表
+- 分类：裸 Git 仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理并保护；缓存内的独立 checkout 不保护同级缓存；`Cargo.toml` 仅普通文件生效；CMake 排除非文件 Cargo 标记；Windows 大小写不敏感的 `TARGET` 别名与 Windows 项目根目录大小写判断
+- 测试新增 9 项（共 36 项），适配 Windows（去掉 `ln -s`/`chmod` 依赖，改用磁盘合并与真实文件验证）
+
+保留的本地 Windows 实现（不随上游改）：原生 Win32 快速扫描、HLSL 材质着色器、Windows 回收站（启用）、`%USERPROFILE%` 默认根目录、中英 i18n。
 
 ## 同步 Leech 上游
 
@@ -17,7 +27,7 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 3. 命名空间由 `leech` 改为 `vein`，包名 `vein`，入口 `vein.main`。
 4. `scan.blood` 为 Windows 原生实现（`GetFileInformationByHandleEx` 批量读取，失败回落到 `std.sys.Fs`），保持不变。
 5. `liquid.blood` 的着色器需维护 MSL（上游）与 HLSL（Windows）两套；HLSL 入口为 `vessel_fs` / `halo_fs` / `flow_fs`，通过 `MaterialHost` 注册到 `pkg/ui`。
-6. 本地差异：默认根目录 `%USERPROFILE%`、`windows_root` 路径规范化、回收站接入（`recycle_win.c` + `RecycleHost`）、`VEIN_LANG=en` 语言开关、i18n `tr()`。
+6. 本地差异：默认根目录 `%USERPROFILE%`、`windows_root` 路径规范化、回收站接入（`recycle_win.c` + `RecycleHost` + `same_folder` 身份校验）、`VEIN_LANG=en` 语言开关、i18n `tr()`。上游按 macOS 禁用的新快捷键/按钮（`OpenFolder`、`CopyPath`）在 Windows 上保持启用。
 7. 跑 `blood check`、`blood test vein_tests.blood`、`blood build`，并 GUI 冒烟（地图/3D/回收站）。
 
 ## 同步 Blood vendored 包
