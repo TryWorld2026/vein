@@ -641,6 +641,8 @@ test "cleanup checks the scanned directory identity before moving a path" {
         let job = single.jobs[0].clone()
         let .Trash { path, identity, .. } = job else { assert false; return }
         assert same_folder(path.clone(), identity)
+        let captured = path_identity(path.clone())
+        assert captured.device == identity.device && captured.ino == identity.ino && captured.seconds == identity.seconds && captured.nanos == identity.nanos
         assert !same_folder(path.clone(), FolderId {})
         assert !same_folder(path.clone(), FolderId { device: identity.device + 1, ..identity })
         assert !same_folder(path.clone(), FolderId { ino: identity.ino + 1, ..identity })
@@ -710,6 +712,35 @@ test "file type, count and identity totals reach every folder and leave on remov
     assert d.files_in(0) == 1 && d.type_bytes(0, 0) == 0 && d.type_bytes(0, 4) == 30
     d.remove(1)
     assert d.files_in(0) == 0 && d.type_bytes(0, 4) == 0 && d.bytes(0) == 0
+}
+
+test "hard link names are visible, removable and keep one copy of their bytes" {
+    let d = Disk.new("/x", 0)
+    let fid = FolderId { device: 1, ino: 500, seconds: 10, nanos: 5 }
+    let b = Batch.new()
+    b.add_kid(1, std.bytes.of_str("proj").view_of(), true, 0, 0)
+    b.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    b.add_kid_full(2, std.bytes.of_str("z.bin").view_of(), false, 0, 10, fid, 0)
+    b.add_kid_full(3, std.bytes.of_str("a.bin").view_of(), false, 0, 10, fid, 0)
+    b.links.push(Link { shared: 500, id: 2, bytes: 10_000_000, type_ix: 0 })
+    b.links.push(Link { shared: 500, id: 3, bytes: 10_000_000, type_ix: 0 })
+    b.listed.push(Listed { id: 1, loose: 0, files: 2, newest: 10, marks: 0, kids_at: 1, kids_end: 3, links_at: 0, links_end: 2, identity: FolderId { device: 1, ino: 1, seconds: 5, nanos: 0 } })
+    d.merge(move b)
+    let a = App { place: "/x", disk: move d }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    assert a.disk.bytes(0) == 10_000_000 && a.disk.type_bytes(0, 0) == 10_000_000
+    assert a.disk.files_in(0) == 2
+    // The name with the smallest path owns the bytes regardless of arrival order.
+    assert a.disk.bytes(3) == 10_000_000 && a.disk.bytes(2) == 0
+    assert a.disk.nodes[2].alias && a.disk.nodes[2].linked && a.disk.nodes[3].linked && !a.disk.nodes[3].alias
+    assert a.big_files.len() == 2
+    assert a.disk.can_remove(2) && a.disk.can_remove(3)
+    a.disk.remove(3)
+    assert a.disk.bytes(0) == 10_000_000 && a.disk.bytes(2) == 10_000_000 && !a.disk.nodes[2].alias
+    assert a.disk.files_in(0) == 1 && a.disk.type_bytes(0, 0) == 10_000_000
+    a.disk.remove(2)
+    assert a.disk.bytes(0) == 0 && a.disk.type_bytes(0, 0) == 0 && a.disk.files_in(0) == 0
 }
 
 test "browse reaches folders and files and keeps cleanup on the focused folder" {

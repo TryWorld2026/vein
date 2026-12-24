@@ -59,7 +59,7 @@ flowchart TB
 | 云占位/稀疏/重解析点 | `DATALESS` 标志跳过；跳过挂载卷 | `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` 跳过；跳过 `FILE_ATTRIBUTE_REPARSE_POINT`（junction/symlink）避免环路 | 低 |
 | 卷空间 | `statfs` | `GetDiskFreeSpaceExW` FFI | 低 |
 | 路径根 | `/System/Volumes/Data` 特殊处理 | 盘符枚举（`GetLogicalDriveStringsW`）+ "此电脑"根视图；路径统一规范化 | 中：原代码大量用 `/` 拼接（`below`、`last_part`、`chain_name`、`/worktrees/` 判定） |
-| 回收站 | `/usr/bin/trash` | `SHFileOperationW`（`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT`），或 `IFileOperation`；超长路径加 `\\?\` 前缀 | 中 |
+| 回收站 | `/usr/bin/trash` | `IFileOperation`（`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING`）；超长路径通过 Shell PIDL 逐级组合构造 `IShellItem` | 中 |
 | 定位文件 | `/usr/bin/open -R` | `explorer.exe /select,"path"` | 低 |
 | 字体 | New York 衬线（macOS 私有字体） | 随包分发宋体/思源宋体（数字与品牌）+ 微软雅黑 UI 字体；DirectWrite 支持 `FACE_USER` | 低 |
 | 自定义着色器 | Metal MSL + `blood_mac_register_material` | **`pkg/ui` Windows 后端没有材质管线注册 API**（`win/d3d12_win.c`、`win/shell_win.c` 中零处 material/register）；需给 `pkg/ui` 打补丁或 fork：在 D3D12 后端增加按 slot 创建 PSO、动态/离线编译 HLSL，并把 3 段 MSL 移植为 HLSL | **高：最关键风险点** |

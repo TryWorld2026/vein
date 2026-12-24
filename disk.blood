@@ -21,6 +21,23 @@ namespace vein
     identity: FolderId = FolderId {}
     files: u64 = 0
     types: [u64; 9] = [0u64; 9]
+    /// This name shares its blocks with another hard link. The owner is the only one counting bytes.
+    alias: bool = false
+    /// This name is part of a hard link group (owner or alias), for the UI hint.
+    linked: bool = false
+    link_key: u64 = 0
+    link_bytes: u64 = 0
+    link_type: u8 = 8
+    /// Next alias of the owner's group while the scan is merging.
+    link_next: u32 = NONE
+}
+
+/// One hard link owner whose subtree left the tree but whose other names may survive.
+priv struct Released { key: u64, bytes: u64, types: [u64; 9] }
+
+/// The bytes a node shows: a duplicate hard link shows its shared size even though only one name counts it.
+pub fn Node.shown_bytes(n: Node) -> u64 {
+    if n.alias && n.bytes == 0 { n.link_bytes } else { n.bytes }
 }
 
 // What a node is to the bloat rules.
@@ -54,9 +71,11 @@ pub struct Disk {
     worktrees: bool = false
     /// The item that is a node or holds it, by node, for bloat only.
     owner: std.Map<u32, u32> = std.Map.new()
-    /// Folders that arrived before their parent.
+    // Folders that arrived before their parent.
     late: Vec<Batch> = []
     counted: std.Set<u64> = std.Set.new()
+    link_owner: std.Map<u64, u32> = std.Map.new()
+    link_groups: Vec<u32> = []
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
     denied: u64 = 0
@@ -139,12 +158,93 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     d.add_tally(l.id, l.types, l.files.to_u64())
     for k in l.links_at.to_u64()..l.links_end.to_u64() {
         let same_file = b.links[k]
+        let target = same_file.id
+        let big = !d.nodes[target.to_u64()].dir
         if d.counted.insert(same_file.shared) {
-            d.add_bytes(same_file.id, same_file.bytes)
-            d.add_type(same_file.id, same_file.type_ix.to_u64(), same_file.bytes)
+            d.add_bytes(target, same_file.bytes)
+            d.add_type(target, same_file.type_ix.to_u64(), same_file.bytes)
+            if big {
+                let ti = target.to_u64()
+                d.nodes[ti].link_key = same_file.shared
+                d.nodes[ti].link_bytes = same_file.bytes
+                d.nodes[ti].link_type = same_file.type_ix
+                d.link_owner.insert(same_file.shared, target)
+            }
+        } else if big {
+            let ti = target.to_u64()
+            d.nodes[ti].alias = true
+            d.nodes[ti].link_key = same_file.shared
+            d.nodes[ti].link_bytes = same_file.bytes
+            d.nodes[ti].link_type = same_file.type_ix
+            let owner = d.link_owner.get(same_file.shared) ?? NONE
+            if owner != NONE {
+                let oi = owner.to_u64()
+                d.nodes[ti].link_next = d.nodes[oi].link_next
+                d.nodes[oi].link_next = target
+                d.nodes[ti].linked = true
+                if !d.nodes[oi].linked {
+                    d.nodes[oi].linked = true
+                    d.link_groups.push(owner)
+                }
+            }
         }
     }
     true
+}
+
+/// Gives every hard link group the same owner whichever folder arrived first: the name with the
+/// smallest path. The physical bytes and type totals move to that name once, after the scan.
+priv fn Disk.settle_links(mut d: Disk) {
+    let groups = std.mem.replace(mut d.link_groups, [])
+    for g in groups {
+        let gi = g.to_u64()
+        if d.nodes[gi].dir || d.nodes[gi].link_key == 0 { continue }
+        let key = d.nodes[gi].link_key
+        let best = g
+        let best_path = std.text.lower(d.path(g))
+        let cur = d.nodes[gi].link_next
+        while cur != NONE {
+            let ci = cur.to_u64()
+            if d.nodes[ci].link_key == key {
+                let p = std.text.lower(d.path(cur))
+                if text_less(p, best_path) {
+                    best = cur
+                    best_path = p
+                }
+            }
+            cur = d.nodes[ci].link_next
+        }
+        if best != g {
+            let bytes = d.bytes(g)
+            let types = d.nodes[gi].types
+            let at = gi
+            loop {
+                d.nodes[at].bytes = d.nodes[at].bytes.saturating_sub(bytes)
+                for t in 0..TYPE_COUNT { d.nodes[at].types[t] = d.nodes[at].types[t].saturating_sub(types[t]) }
+                if at == 0 { break }
+                at = d.nodes[at].parent.to_u64()
+            }
+            d.nodes[gi].bytes = 0
+            d.nodes[gi].types = [0u64; 9]
+            d.nodes[gi].alias = true
+            d.nodes[best.to_u64()].alias = false
+            d.add_bytes(best, bytes)
+            for t in 0..TYPE_COUNT { if types[t] != 0 { d.add_type(best, t, types[t]) } }
+        }
+    }
+    d.link_owner = std.Map.new()
+    d.link_groups = []
+}
+
+priv fn text_less(a: str, b: str) -> bool {
+    let n = std.num.min(a.len, b.len)
+    for i in 0..n {
+        let x = a.byte(i)
+        let y = b.byte(i)
+        if x < y { return true }
+        if x > y { return false }
+    }
+    a.len < b.len
 }
 
 /// Decides what a folder is, now that the names in it are known.
@@ -213,6 +313,7 @@ priv fn Disk.add_tally(mut d: Disk, node: u32, types: [u64; 9], files: u64) {
 pub fn Disk.finish(mut d: Disk) {
     d.late = []
     d.counted = std.Set.new()
+    d.settle_links()
     // A parent always comes before its children, so one pass in reverse goes up the tree.
     // Bloat does not count for the project around it.
     let n = d.nodes.len()
@@ -340,6 +441,12 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
     let files = d.nodes[node.to_u64()].files
     let types = d.nodes[node.to_u64()].types
     let i = node.to_u64()
+    // Hard links under the removed subtree may still exist under other names.
+    let released: Vec<Released> = []
+    let top = d.nodes[i]
+    if !top.dir && !top.alias && top.link_key != 0 && bytes > 0 {
+        released.push(Released { key: top.link_key, bytes, types })
+    }
     let at = i
     loop {
         d.nodes[at].bytes = d.nodes[at].bytes.saturating_sub(bytes)
@@ -357,10 +464,19 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
         let n = stack[stack.len() - 1]
         let _ = stack.try_remove(stack.len() - 1)
         let ni = n.to_u64()
+        let nn = d.nodes[ni]
+        if n != node && !nn.dir && !nn.alias && nn.link_key != 0 && nn.bytes > 0 {
+            released.push(Released { key: nn.link_key, bytes: nn.bytes, types: nn.types })
+        }
         d.nodes[ni].bytes = 0
         d.nodes[ni].bloat = 0
         d.nodes[ni].files = 0
         d.nodes[ni].types = [0u64; 9]
+        d.nodes[ni].alias = false
+        d.nodes[ni].linked = false
+        d.nodes[ni].link_key = 0
+        d.nodes[ni].link_bytes = 0
+        d.nodes[ni].link_next = NONE
         let own = d.owner.get(n) ?? NONE
         if own != NONE {
             let at_ix = own.to_u64()
@@ -373,6 +489,25 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
             c = d.nodes[c.to_u64()].next
         }
     }
+    // A surviving hard link keeps the bytes: the data is still on disk under that name.
+    for r in released {
+        let next = find_alias(d, r.key)
+        if next != NONE {
+            let ni = next.to_u64()
+            d.nodes[ni].alias = false
+            d.nodes[ni].linked = true
+            d.add_bytes(next, r.bytes)
+            for t in 0..TYPE_COUNT { if r.types[t] != 0 { d.add_type(next, t, r.types[t]) } }
+        }
+    }
+}
+
+priv fn find_alias(d: Disk, key: u64) -> u32 {
+    for j in 0..d.nodes.len() {
+        let n = d.nodes[j]
+        if !n.dir && n.alias && n.link_key == key { return j.to_u32() }
+    }
+    NONE
 }
 
 /// True when `node` or a descendant is a linked worktree, the Trash category, or a linked marker.

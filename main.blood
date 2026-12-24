@@ -114,21 +114,17 @@ fn space_of(root: str) -> Space needs { Volume } {
 }
 
 /// Compares the final folder against the identity captured when it was listed, so a path
-/// replaced between the scan and the click is not recycled.
-fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Fs } {
+/// replaced between the scan and the click is not recycled. Both sides use the same handle
+/// based identity, so high file id bits behave the same at scan and at trash time.
+fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Fs, WinScanSys } {
     if identity.device == 0 || identity.ino == 0 { return false }
-    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
-    if st.kind != .Dir && st.kind != .File { return false }
-    let ns = st.modified.ns
-    let rem = ns % 1_000_000_000
-    let seconds = std.num.clamp(ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
-    let nanos = if rem < 0 { rem + 1_000_000_000 } else { rem }
-    st.dev == identity.device && (st.inode ^ st.inode_hi) == identity.ino &&
-        seconds == identity.seconds && nanos.to_u32() == identity.nanos
+    let got = path_identity(path)
+    got.device == identity.device && got.ino == identity.ino &&
+        got.seconds == identity.seconds && got.nanos == identity.nanos
 }
 
 /// Runs the slow tools off the window's thread.
-fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, RecycleHost } {
+fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, RecycleHost, WinScanSys } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {

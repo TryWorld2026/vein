@@ -416,6 +416,25 @@ priv fn folder_identity(h: u64, path: str, mut scratch: Scratch) -> FolderId nee
     stat_identity(st)
 }
 
+/// The identity of a path as the scanner captures it: volume serial, file id and write time from
+/// the handle itself, so NTFS and ReFS files compare the same way at scan and trash time.
+pub fn path_identity(path: str) -> FolderId needs { std.sys.Fs, WinScanSys } {
+    let wide = wide_path(path)
+    if wide is .Some(w) {
+        let h = provide { WinScanSys } {
+            WinScanSys.create_file_w(w, WIN_FILE_READ_ATTRIBUTES, WIN_SHARE_ALL, Option.None, WIN_OPEN_EXISTING, WIN_FLAG_BACKUP_SEMANTICS | WIN_FLAG_OPEN_REPARSE_POINT, 0u64)
+        }
+        if h != WIN_INVALID_HANDLE && h != 0u64 {
+            let scratch = Scratch.new()
+            let id = folder_identity(h, path, mut scratch)
+            let _ = provide { WinScanSys } { WinScanSys.close_handle(h) }
+            if id.ino != 0 && id.device != 0 { return id }
+        }
+    }
+    let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return FolderId {} }
+    stat_identity(st)
+}
+
 /// CACHEDIR.TAG counts only when the header validates and the file is still the one enumerated.
 priv fn valid_cache_tag(path: str, ino: u64, seconds: u32, nanos: u32) -> bool needs { std.sys.Fs } {
     let header = "Signature: 8a477f597d28d172789f06886806bc55"

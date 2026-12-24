@@ -25,12 +25,12 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 在保持上游逻辑不变的前提下，Vein 在 Windows 上新增了通用磁盘查看能力（不来自 Leech，需要本地维护）：
 
 - **固定盘切换**：`recycle_win.c` 的 `blood_vein_fixed_drives`（`GetLogicalDriveStringsW` + `DRIVE_FIXED`）与 `main.blood` 的 `DriveHost.fixed_drives`；`Msg.Drive(path)` 切换根目录并重扫。
-- **类型与计数累计**：`bloat.blood` 的 `file_type_of` / `type_label`（`TYPE_COUNT = 9` 类扩展名归并）；`scan.blood` 的 `Batch.add_kid_full` 记录每个文件的类型、大小和身份；`disk.blood` 在 `Node` 上累计 `files` / `types` / `identity`，`Disk.remove` 同步扣减，`add_type` / `add_tally` 向上传播；硬链接去重后计入类型。
-- **浏览模式**：`app.blood` 的 `browse`（默认 true）、三视图切换（`浏览` / `清理` / `树`）、`Msg.Browse`、`rebuild_big_files`（≥ 1 MB 的前 200 项）；`look.blood` 的 `browse_panel`（文件卡片、空间类型条、最大文件列表）；`Disk.files_in` / `Disk.type_bytes` / `Disk.biggest`（无此方法，最大文件由 `App.big_files` 维护）。
+- **类型与计数累计**：`bloat.blood` 的 `file_type_of` / `type_label`（`TYPE_COUNT = 9` 类扩展名归并）；`scan.blood` 的 `Batch.add_kid_full` 记录每个文件的类型、大小和身份；`disk.blood` 在 `Node` 上累计 `files` / `types` / `identity`，`Disk.remove` 同步扣减，`add_type` / `add_tally` 向上传播；硬链接去重后计入类型；`settle_links` 按字典序最小路径归因，`remove` 将字节转移给剩余别名，别名在各界面标明硬链接。
+- **浏览模式**：`app.blood` 的 `browse`（默认 true）、三视图切换（`浏览` / `清理` / `树`）、`Msg.Browse`、`rebuild_big_files`（≥ 1 MB 的前 200 项）；`look.blood` 的 `browse_panel`（文件卡片、空间类型条、最大文件列表）；`Disk.files_in` / `Disk.type_bytes`（最大文件由 `App.big_files` 维护）。
 - **任意项安全移除**：`Disk.can_remove`（有身份的文件夹或 ≥ 1 MB 文件，排除根、worktree、Trash）；`Bulk.move_folders` / `App.Drain` 统一走 `Disk.trash_job` + `FolderId` 核对。`Disk.is_protected` 独立于视图/筛选保护 worktree 与 Trash 子树；`Disk.remove` 清除整个子树并更新 owner items；`App.after_trash` 将已删子树内的焦点上移并清空选择。
-- **回收站安全**：`recycle_win.c` 使用 `FOF_ALLOWUNDO | FOF_WANTNUKEWARNING`，无法进入回收站时由系统提示而不是静默永久删除；`work_off` 对零身份 fail-closed。
+- **回收站安全**：`recycle_win.c` 使用 `IFileOperation`（`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING`）；长路径通过 Shell PIDL 逐级组合构造 `IShellItem`；无法进入回收站时返回错误并在界面提示而不是静默永久删除；`same_folder` / `path_identity` 统一通过句柄的 `FileIdInfo` + `FileBasicInfo` 取身份（NTFS/ReFS 一致），零身份 fail-closed。
 - **worktree 检查**：`worktrees.blood` 在 Windows 通过 PATH 调用 `git` / `gh`（不再硬编码 Program Files 路径）。
-- **测试**：`vein_tests.blood` 扩到 40 项（类型映射、累计与扣减、浏览导航、文件移除边界、子树清理与焦点上移、worktree/Trash 保护、视图切换等；固定盘列表没有单元测试）。
+- **测试**：`vein_tests.blood` 扩到 41 项（类型映射、累计与扣减、硬链接别名归因与移除、句柄级身份核对、浏览导航、文件移除边界、子树清理与焦点上移、worktree/Trash 保护、视图切换等；固定盘列表与回收站 C shim 通过外部工具验证，没有纳入单元测试）。
 
 ## 同步 Leech 上游
 
@@ -47,8 +47,9 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 1. 稀疏克隆上游：`git clone --depth 1 --filter=blob:none --sparse https://github.com/anomalyco/blood.git`，
    `git sparse-checkout set std pkg/ui pkg/abi pkg/verify`（`pkg/ui` 自带 `authority`、`doc`、`handoff`、`render_plan`、`tokens` 子包）。
 2. 覆盖 `third_party/blood/pkg/{abi,verify,ui}`，更新 `workspace.blood` 成员列表与 `third_party/blood/LICENSE`。
-3. 重新应用 Windows 材质补丁（仅 3 个文件；按 `git diff` 实际行数为准）：
+3. 重新应用本地补丁（材质 3 个文件 + sealed field accessor 补丁；按 `git diff` 实际行数为准）：
    - `pkg/ui/win/d3d12_win.c`：为材质着色器增加独立 PSO 管线（`material_pso[8]`、`MAT_VS_SRC`、`MAT_PS_PRELUDE`、`quad_pso_for`、`ui_gpu_register_material`、`compile_hlsl`）；注册的源码在 D3D12 设备重建后自动重放，缺失 PSO 的材质 quad 会被跳过而不是回退到 quad 着色器。`DrawCB`/`QuadInst` 维持与上游 ABI 一致。
-   - `pkg/ui/win/shell_win.c`：`blood_ui_register_material` 返回槽位号 `1..8`（失败返回 0），与上游 `liquid.blood` 的 `Skin.register` 契约一致。
-   - `pkg/ui/win/ui_win.h`：声明 `ui_gpu_register_material`。
-4. `blood check` + `blood build`，用 `./vein.exe "$DIR" --render 0.2 0.33 10 5 flow`（stdout 应为帧数 × W×H×4 字节）验证着色器编译成功。
+  - `pkg/ui/win/shell_win.c`：`blood_ui_register_material` 返回槽位号 `1..8`（失败返回 0），与上游 `liquid.blood` 的 `Skin.register` 契约一致。
+  - `pkg/ui/win/ui_win.h`：声明 `ui_gpu_register_material`。
+  - `pkg/ui/doc/contract.blood`：增加 `Document.snap` 零分配边界对齐 accessor；`pkg/ui/render_plan/contract.blood`：增加 `Fence.serial` accessor；`pkg/ui/editor.blood`、`pkg/ui/routing/ephemera.blood` 及对应测试改用 `Document.rev()` / `to_str()` / `snap()` / `len()`，消除 12 条 `sealed_field_read` 报错。
+4. `blood check`（0 错误）+ `blood build`，用 `./vein.exe "$DIR" --render 0.2 0.33 10 5 flow`（stdout 应为帧数 × W×H×4 字节）验证着色器编译成功。

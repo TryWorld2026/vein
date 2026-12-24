@@ -24,10 +24,13 @@ fn Disk.can_trash(d: Disk, node: u32) -> bool {
 /// Any folder or large file with a recorded identity can go to the Trash, except worktrees
 /// (which are only reviewed), git Trash, and the root itself.
 pub fn Disk.can_remove(d: Disk, node: u32) -> bool {
-    if node == 0 || d.bytes(node) == 0 { return false }
+    if node == 0 { return false }
+    let n = d.nodes[node.to_u64()]
+    // A hard link whose bytes are counted under another name still occupies a name and can go.
+    if d.bytes(node) == 0 && !(n.alias && !n.dir) { return false }
     let own = d.owner.get(node) ?? NONE
     if own != NONE && d.items[own.to_u64()].gone { return false }
-    let id = d.nodes[node.to_u64()].identity
+    let id = n.identity
     id.device != 0 && id.ino != 0 && !d.is_protected(node)
 }
 

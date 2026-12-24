@@ -62,6 +62,10 @@ pub fn Document.redo_len(doc: Document) -> u64 { doc.history.redo_len() }
 @inline
 pub fn Document.len(doc: Document) -> u64 { doc.text.len }
 
+/// Snap a byte offset to the nearest UTF-8 cluster edge in the document.
+@inline
+pub fn Document.snap(doc: Document, at: u64, edge: Edge) -> u64 { boundary(doc.text, at, edge) }
+
 /// Number of newline-delimited lines in the committed text (at least 1).
 @inline
 pub fn Document.line_count(doc: Document) -> u64 { doc.newlines + 1u64 }

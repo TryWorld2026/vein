@@ -177,10 +177,10 @@ fn App.rebuild_big_files(mut a: App) {
     a.big_files.clear()
     for i in 0..a.disk.nodes.len() {
         let n = a.disk.nodes[i]
-        if !n.dir && n.bytes > 0 { a.big_files.push(i.to_u32()) }
+        if !n.dir && n.shown_bytes() > 0 { a.big_files.push(i.to_u32()) }
     }
     let nodes: view Vec<Node> = a.disk.nodes
-    a.big_files.sort_by { (x: u32, y: u32) -> Ordering => nodes[y.to_u64()].bytes.cmp(nodes[x.to_u64()].bytes) }
+    a.big_files.sort_by { (x: u32, y: u32) -> Ordering => nodes[y.to_u64()].shown_bytes().cmp(nodes[x.to_u64()].shown_bytes()) }
     let kept: Vec<u32> = []
     for i in 0..std.num.min(a.big_files.len(), 200u64) { kept.push(a.big_files[i]) }
     a.big_files = move kept
