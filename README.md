@@ -11,7 +11,7 @@ Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://gith
 
 | 地图（液体血管） | 3D 流体检视 |
 |---|---|
-| ![map](docs/screenshots/map.png) | ![flow](docs/screenshots/flow.png) |
+| ![map](docs/screenshots/map.png?v=2) | ![flow](docs/screenshots/flow.png?v=2) |
 
 ## 功能
 
