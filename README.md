@@ -7,6 +7,10 @@ Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://gith
 - 目标平台：Windows 10/11 x64
 - 上游基线：Leech `main` @ `6134bd2b`，Blood 工具链 `0.0.22` + vendored `pkg/ui`（Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
+## 下载
+
+Windows 10/11 x64 可执行文件见 [Releases](https://github.com/TryWorld2026/vein/releases/latest)：下载 `vein.exe` 后直接运行。
+
 ## 截图
 
 | 地图（液体血管） | 3D 流体检视 |

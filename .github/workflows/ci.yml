@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.22
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'blood'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $url = 'https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-windows-x86_64.zip'
+          Invoke-WebRequest -Uri $url -OutFile (Join-Path $root 'blood.zip')
+          Expand-Archive -Path (Join-Path $root 'blood.zip') -DestinationPath $root -Force
+          Remove-Item (Join-Path $root 'blood.zip')
+          $exe = Get-ChildItem -Path $root -Filter 'blood.exe' -Recurse -File | Select-Object -First 1
+          if (-not $exe) { throw "blood.exe was not found under $root after extraction" }
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (Test-Path (Join-Path $llvm 'clang.exe')) {
+            $llvm | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Toolchain
+        run: |
+          blood --version
+          clang --version
+          where.exe lld-link
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test vein_tests.blood
+
+      - name: Build
+        run: blood build -o vein.exe
+
+      - name: Smoke test
+        run: ./vein.exe --time .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vein-windows-x64
+          path: vein.exe
+          if-no-files-found: error
