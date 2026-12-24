@@ -170,3 +170,42 @@ priv fn windows_project_root(root: str) -> bool {
     }
     true
 }
+
+/// Coarse file types for the space chart, by extension.
+pub const TYPE_COUNT: u64 = 9
+
+pub fn type_label(ix: u64, zh: bool) -> str {
+    if zh {
+        match ix { 0 => "视频", 1 => "图片", 2 => "音频", 3 => "压缩包", 4 => "文档", 5 => "代码", 6 => "程序", 7 => "磁盘映像", _ => "其他" }
+    } else {
+        match ix { 0 => "Video", 1 => "Images", 2 => "Audio", 3 => "Archives", 4 => "Documents", 5 => "Code", 6 => "Programs", 7 => "Disk images", _ => "Other" }
+    }
+}
+
+fn ext_is(raw: [u8], start: u64, want: str) -> bool {
+    if raw.len - start != want.len { return false }
+    for i in 0..want.len {
+        let c = raw[start + i]
+        let folded = if c >= 65 && c <= 90 { c + 32 } else { c }
+        if folded != want.byte(i) { return false }
+    }
+    true
+}
+
+/// The coarse type of a file, from the extension at the end of its name.
+pub fn file_type_of(name: [u8]) -> u64 {
+    let dot: i64 = -1
+    for i in 0..name.len { if name[i] == 46 { dot = i.to_i64() } }
+    if dot < 0 { return 8 }
+    let start = (dot + 1).to_u64()
+    if start >= name.len { return 8 }
+    if ext_is(name, start, "mp4") || ext_is(name, start, "mkv") || ext_is(name, start, "avi") || ext_is(name, start, "mov") || ext_is(name, start, "wmv") || ext_is(name, start, "webm") || ext_is(name, start, "flv") || ext_is(name, start, "m4v") || ext_is(name, start, "mpg") || ext_is(name, start, "mpeg") || ext_is(name, start, "ts") || ext_is(name, start, "m2ts") || ext_is(name, start, "3gp") { return 0 }
+    if ext_is(name, start, "jpg") || ext_is(name, start, "jpeg") || ext_is(name, start, "png") || ext_is(name, start, "gif") || ext_is(name, start, "bmp") || ext_is(name, start, "webp") || ext_is(name, start, "tif") || ext_is(name, start, "tiff") || ext_is(name, start, "heic") || ext_is(name, start, "heif") || ext_is(name, start, "svg") || ext_is(name, start, "raw") || ext_is(name, start, "cr2") || ext_is(name, start, "nef") || ext_is(name, start, "dng") || ext_is(name, start, "psd") || ext_is(name, start, "ai") { return 1 }
+    if ext_is(name, start, "mp3") || ext_is(name, start, "wav") || ext_is(name, start, "flac") || ext_is(name, start, "aac") || ext_is(name, start, "ogg") || ext_is(name, start, "m4a") || ext_is(name, start, "wma") || ext_is(name, start, "opus") || ext_is(name, start, "ape") { return 2 }
+    if ext_is(name, start, "zip") || ext_is(name, start, "rar") || ext_is(name, start, "7z") || ext_is(name, start, "tar") || ext_is(name, start, "gz") || ext_is(name, start, "tgz") || ext_is(name, start, "bz2") || ext_is(name, start, "xz") || ext_is(name, start, "zst") || ext_is(name, start, "cab") || ext_is(name, start, "lz4") || ext_is(name, start, "lzma") { return 3 }
+    if ext_is(name, start, "pdf") || ext_is(name, start, "doc") || ext_is(name, start, "docx") || ext_is(name, start, "xls") || ext_is(name, start, "xlsx") || ext_is(name, start, "ppt") || ext_is(name, start, "pptx") || ext_is(name, start, "txt") || ext_is(name, start, "md") || ext_is(name, start, "rtf") || ext_is(name, start, "odt") || ext_is(name, start, "ods") || ext_is(name, start, "epub") || ext_is(name, start, "mobi") || ext_is(name, start, "csv") { return 4 }
+    if ext_is(name, start, "c") || ext_is(name, start, "cc") || ext_is(name, start, "cpp") || ext_is(name, start, "cxx") || ext_is(name, start, "h") || ext_is(name, start, "hpp") || ext_is(name, start, "hh") || ext_is(name, start, "rs") || ext_is(name, start, "go") || ext_is(name, start, "py") || ext_is(name, start, "pyc") || ext_is(name, start, "js") || ext_is(name, start, "mjs") || ext_is(name, start, "cjs") || ext_is(name, start, "ts") || ext_is(name, start, "tsx") || ext_is(name, start, "jsx") || ext_is(name, start, "java") || ext_is(name, start, "kt") || ext_is(name, start, "kts") || ext_is(name, start, "cs") || ext_is(name, start, "html") || ext_is(name, start, "htm") || ext_is(name, start, "css") || ext_is(name, start, "scss") || ext_is(name, start, "less") || ext_is(name, start, "json") || ext_is(name, start, "xml") || ext_is(name, start, "yaml") || ext_is(name, start, "yml") || ext_is(name, start, "toml") || ext_is(name, start, "ini") || ext_is(name, start, "csproj") || ext_is(name, start, "sln") { return 5 }
+    if ext_is(name, start, "exe") || ext_is(name, start, "dll") || ext_is(name, start, "msi") || ext_is(name, start, "msp") || ext_is(name, start, "sys") || ext_is(name, start, "lib") || ext_is(name, start, "a") || ext_is(name, start, "o") || ext_is(name, start, "obj") || ext_is(name, start, "pdb") || ext_is(name, start, "so") || ext_is(name, start, "dylib") || ext_is(name, start, "wasm") || ext_is(name, start, "com") || ext_is(name, start, "cpl") { return 6 }
+    if ext_is(name, start, "iso") || ext_is(name, start, "img") || ext_is(name, start, "vhd") || ext_is(name, start, "vhdx") || ext_is(name, start, "vmdk") || ext_is(name, start, "qcow2") || ext_is(name, start, "wim") || ext_is(name, start, "esd") || ext_is(name, start, "dmg") { return 7 }
+    8
+}

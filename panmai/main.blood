@@ -7,6 +7,32 @@ pub shareable extern service RecycleHost {
 }
 
 @target(os: "windows")
+extern service DriveHost {
+    fn fixed_drives(@ptr out: [u16], cap: u32) -> i32 = "blood_vein_fixed_drives";
+}
+
+/// Every fixed local drive, as roots like "C:/".
+fn fixed_drives() -> Vec<str> needs { DriveHost } {
+    let drives: Vec<str> = []
+    let buf: buf<u16> = std.buf.filled<u16>(260, 0u16)
+    let out: [u16] = std.buf.slice_mut<u16>(mut buf, 0, 260)
+    let n = DriveHost.fixed_drives(out, 260)
+    if n <= 0 { return drives }
+    let units: [u16] = std.buf.slice_mut<u16>(mut buf, 0, n.to_u64())
+    let at: u64 = 0
+    while at < n.to_u64() {
+        let end = at
+        while end < n.to_u64() && units[end] != 0 { end += 1 }
+        if end > at {
+            let root = std.text.replace(std.utf16.utf16_to_utf8_lossy(units[at..end]), "\\", "/")
+            drives.push(root)
+        }
+        at = end + 1
+    }
+    drives
+}
+
+@target(os: "windows")
 pub shareable extern service WinScreenSys {
     fn get_system_metrics(index: i32) -> i32 = "GetSystemMetrics";
     fn get_dpi_for_system() -> u32 = "GetDpiForSystem";
@@ -28,7 +54,7 @@ fn initial_size() -> (f32, f32) needs { WinScreenSys } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, MaterialHost, std.tasks.Tasks = std.tasks.PoolTasks, Volume, WinScanSys, WinScreenSys, RecycleHost } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, MaterialHost, std.tasks.Tasks = std.tasks.PoolTasks, Volume, WinScanSys, WinScreenSys, RecycleHost, DriveHost } {
         let args = std.os.args()
         let home = std.text.replace(std.sys.Env.var("USERPROFILE") ?? "C:/", "\\", "/")
         let raw = if args.is_empty() { home.clone() } else { args[0].clone() }
@@ -43,7 +69,8 @@ pub fn main() -> u8 {
         let lang = std.sys.Env.var("VEIN_LANG") ?? ""
         let chinese = !(lang == "en" || lang == "en-US" || lang == "en_US")
         let whole = root == "/" || (std.os.target_os() == 2 && root.len() == 3 && root.ends_with(":/"))
-        let app = App { place: short_place(root, home), whole, chinese, disk: Disk.new(real_root(root), now), space: space_of(root) }
+        let drives = fixed_drives()
+        let app = App { place: short_place(root, home), whole, chinese, drives, disk: Disk.new(real_root(root), now), space: space_of(root) }
         if args.len() > 1 && args[1] == "--render" { return vein.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -91,7 +118,7 @@ fn space_of(root: str) -> Space needs { Volume } {
 fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Fs } {
     if identity.device == 0 || identity.ino == 0 { return false }
     let st = try { std.sys.Fs.lstat(path)? } catch { std.sys.IoError { .. } => return false }
-    if st.kind != .Dir { return false }
+    if st.kind != .Dir && st.kind != .File { return false }
     let ns = st.modified.ns
     let rem = ns % 1_000_000_000
     let seconds = std.num.clamp(ns / 1_000_000_000, 0, 0xFFFF_FFFF).to_u32()
@@ -157,7 +184,7 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys, WinScreenSys } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys, WinScreenSys, Volume, std.sys.Clock } {
     let (w, h) = initial_size()
     let sh = ui.Window.open(w, h, "盘脉 Vein", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
@@ -173,12 +200,14 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys, Volume, std.sys.Clock } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
     let again = false
     app.jobs = []
+    app.space = space_of(root)
+    app.disk.now = seconds_now()
     scope {
         let reader = fork { scan.run(root) }
         again = turn(mut app, mut sh, mut scene, scan, jobs, results)

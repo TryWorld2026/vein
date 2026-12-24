@@ -8,6 +8,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <string.h>
+#include <wchar.h>
 
 int blood_vein_recycle(const wchar_t *path) {
     if (!path || !path[0]) return -2;
@@ -32,4 +33,23 @@ int blood_vein_recycle(const wchar_t *path) {
     if (r != 0) return err ? (int)err : r;
     if (op.fAnyOperationsAborted) return -1;
     return 0;
+}
+
+// Lists fixed local drives as a double-NUL terminated UTF-16 multi-string.
+// Returns the number of UTF-16 units written before the final NUL.
+int blood_vein_fixed_drives(wchar_t *out, int cap) {
+    wchar_t all[512];
+    DWORD n = GetLogicalDriveStringsW(511, all);
+    if (n == 0 || n >= 511 || cap < 8) return 0;
+    int w = 0;
+    for (const wchar_t *p = all; *p; p += wcslen(p) + 1) {
+        if (GetDriveTypeW(p) != DRIVE_FIXED) continue;
+        int len = (int)wcslen(p);
+        if (w + len + 2 >= cap) break;
+        memcpy(out + w, p, (len + 1) * sizeof(wchar_t));
+        w += len + 1;
+    }
+    if (w == 0) return 0;
+    out[w] = 0;
+    return w;
 }

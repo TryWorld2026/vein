@@ -138,6 +138,20 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             v.text("progress", tr(a, "正在扫描文件夹…    ${fixed(a.took.to_f64(), 1)} 秒", "Scanning folders…    ${fixed(a.took.to_f64(), 1)} s"), font(mut v, 13.0, ui.FACE_MEDIUM, 0.68))
             return
         }
+        if !a.drives.is_empty() {
+            v.row("drives", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                for i in 0..a.drives.len() {
+                    let dr = a.drives[i]
+                    let short: str = if dr.len() >= 2 { dr[0..2].clone() } else { dr.clone() }
+                    let on = a.disk.root.starts_with(dr)
+                    v.button_box("drive$i", short, .Fixed(38.0), .Fixed(26.0), control(mut v, on), .Drive(dr.clone()))
+                }
+            }
+        }
+        if a.browse {
+            v.text("browsehint", tr(a, "点击地图进入文件夹，点击文件查看；右侧是类型与最大文件", "Click folders to open, files to inspect; types and largest files on the right"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
+            return
+        }
         let search = v.style(ui.Style {
             font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(ink(BONE, if a.filters.query == "" { 0.64 } else { 1.0 }))
             bg: .Some(ink(SOLID, 1.0)), border_w: 1.0, border: .Some(ink(if a.filters.query == "" { 0x392c2e } else { 0x98515a }, 1.0))
@@ -173,7 +187,7 @@ priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
     let visible = std.num.min(chain.len(), std.num.max(2u64, (w / 122.0).to_u64()))
     let each = (w - 12.0) / visible.to_f32() - 26.0
     let face = ui.Font.sized(size, ui.FACE_SEMIBOLD)
-    let root = if a.whole { tr(a, "此电脑", "This PC") } else if a.place == "~" { "~" } else { a.disk.name(0) }
+    let root = if a.whole { if a.disk.root.len() == 3 { a.disk.root[0..2].clone() } else { tr(a, "此电脑", "This PC") } } else if a.place == "~" { "~" } else { a.disk.name(0) }
     v.button_styled("root", if a.whole { root } else { fit(mut v, root, each, face, .Middle) }, link, .Go(0))
     let first = chain.len() - visible + 1
     for i in first..chain.len() {
@@ -313,7 +327,8 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "红色表示可被工具重新构建或下载的内容。", "Red is what your tools can build or download again.") }
         let right = if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
         // Describe the same target that a click opens.
-        if a.filters.trees { left = tr(a, "工作树体积包含源文件，请逐个检查。", "Worktree sizes include source files. Review each one.") }
+        if a.browse { left = tr(a, "点击文件夹进入 · 点击文件查看，红色是可清理的部分", "Click folders to open · files to inspect; red is what can be cleared") }
+        else if a.filters.trees { left = tr(a, "工作树体积包含源文件，请逐个检查。", "Worktree sizes include source files. Review each one.") }
         else if a.matches_only { left = tr(a, "面积表示匹配文件夹的大小", "Area shows matching folder sizes") }
         else if a.filters.active() { left = tr(a, "红色标出匹配项在完整文件夹中的占比", "Red shows matches in the full folder") }
         if a.mouse is .Some(at) {
@@ -348,13 +363,18 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
     v.col("panel", ui.Box { w: .Fixed(PANEL_W), h: .Fill, pad: ui.Insets { left: 22.0, top: 18.0, right: 22.0, bottom: 18.0 } }) { mut v =>
         let d: view Disk = a.disk
         let lead = if a.reading { tr(a, "正在读取 ${count_text(d.files)} 个文件", "Reading ${count_text(d.files)} files") }
+            else if a.browse {
+                let here = if a.focus == 0 { if a.whole && d.name(0) == "" { a.disk.root.clone() } else { d.name(0) } } else { d.name(a.focus) }
+                tr(a, "${count_text(d.files_in(a.focus))} 个文件 · $here", "${count_text(d.files_in(a.focus))} files · $here")
+            }
             else if a.filters.trees { tr(a, "${count_text(a.results.len())} 个工作树待检查", "${count_text(a.results.len())} ${if a.results.len() == 1 { "worktree" } else { "worktrees" }} to review") }
             else { tr(a, "${count_text(a.results.len())} 个文件夹待检查", "${count_text(a.results.len())} ${if a.results.len() == 1 { "folder" } else { "folders" }} to review") }
         let drop: f32 = if a.h < 720.0 { 69.0 } else { 88.0 }
         v.row("summary", ui.Box { w: .Fixed(inner), align: .Center }) { mut v =>
             v.col("numbers", ui.Box { w: .Fixed(inner - drop) }) { mut v =>
                 v.text("lead", lead, font(mut v, 13.0, ui.FACE_MEDIUM, 0.72))
-                v.text("total", size_text(a.shown.to_u64()), font(mut v, if a.shown >= 1.0e11 { 36.0 } else { 41.0 }, SERIF, 1.0))
+                let total_now = if a.browse { d.bytes(a.focus) } else { a.shown.to_u64() }
+                v.text("total", size_text(total_now), font(mut v, if total_now.to_f64() >= 1.0e11 { 36.0 } else { 41.0 }, SERIF, 1.0))
             }
             if a.flow.enabled {
                 v.stack("drop", ui.Box { w: .Fixed(drop), h: .Fixed(drop * 1.145) }) { mut v =>
@@ -376,9 +396,16 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
         }
         if a.bulk.review { bulk_review(a, mut v, inner); return }
         v.row("source", ui.Box { w: .Fixed(inner), gap: 5.0, h: .Fixed(28.0) }) { mut v =>
-            let half = (inner - 5.0) * 0.5
-            v.button_box("cleanup", tr(a, "清理", "Cleanup"), .Fixed(half), .Fixed(28.0), control(mut v, !a.filters.trees), .Trees(false))
-            v.button_box("trees", tr(a, "工作树  ${count_text(d.trees.len())}", "Worktrees  ${count_text(d.trees.len())}"), .Fixed(half), .Fixed(28.0), control(mut v, a.filters.trees), .Trees(true))
+            let third = (inner - 10.0) / 3.0
+            v.button_box("browse", tr(a, "浏览", "Browse"), .Fixed(third), .Fixed(28.0), control(mut v, a.browse), .Browse)
+            v.button_box("cleanup", tr(a, "清理", "Cleanup"), .Fixed(third), .Fixed(28.0), control(mut v, !a.browse && !a.filters.trees), .Trees(false))
+            v.button_box("trees", tr(a, "树 ${count_text(d.trees.len())}", "Trees ${count_text(d.trees.len())}"), .Fixed(third), .Fixed(28.0), control(mut v, !a.browse && a.filters.trees), .Trees(true))
+        }
+        if a.browse {
+            v.spacer("browseGap", .Fill, .Fixed(10.0))
+            if a.picked is .Some(node) { card(a, d, node, mut v, inner) }
+            else { browse_panel(a, d, mut v, inner) }
+            return
         }
         v.spacer("sourceGap", .Fill, .Fixed(10.0))
         range_filter(mut v, "size", tr(a, "最小体积", "Minimum size"), inner, if a.chinese { SIZE_ZH } else { SIZE_LABELS }, a.filters.size, true)
@@ -393,6 +420,82 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
                 v.spacer("listGap", .Fill, .Fixed(8.0))
             }
             largest(a, d, mut v, inner)
+        }
+    }
+}
+
+/// Space by file type and the largest files of the whole scan, plus actions for the folder on the map.
+priv fn browse_panel(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
+    v.row("focusActions", ui.Box { w: .Fixed(w), gap: 5.0, h: .Fixed(28.0) }) { mut v =>
+        v.button_box("open", tr(a, "打开", "Open"), .Fixed(if a.chinese { 50.0 } else { 52.0 }), .Fixed(28.0), control(mut v, false), .OpenFolder)
+        v.button_box("copy", tr(a, "复制路径", "Copy Path"), .Fixed(if a.chinese { 78.0 } else { 84.0 }), .Fixed(28.0), control(mut v, false), .CopyPath)
+        if d.can_remove(a.focus) {
+            let label = if a.armed { tr(a, "确认移至回收站", "Confirm move to Trash") } else { tr(a, "移至回收站", "Move to Trash") }
+            let red = v.style(ui.Style { radius: 6.0, font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 4.0), opacity: if a.busy || a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
+            let room = w - 50.0 - 78.0 - 10.0 - (if a.chinese { 0.0 } else { 8.0 })
+            v.button_box("drainFocus", label, .Fixed(room), .Fixed(28.0), red, .DrainFocus)
+        }
+    }
+    v.spacer("b0", .Fill, .Fixed(12.0))
+    v.text("typesTitle", tr(a, "空间类型", "Space by type"), font(mut v, 12.0, ui.FACE_SEMIBOLD, 0.84))
+    v.spacer("b1", .Fill, .Fixed(5.0))
+    let total = d.bytes(a.focus)
+    let most: u64 = 1
+    for t in 0..TYPE_COUNT { most = std.num.max(most, d.type_bytes(a.focus, t)) }
+    let any = false
+    for t in 0..TYPE_COUNT {
+        let bytes = d.type_bytes(a.focus, t)
+        if bytes == 0 { continue }
+        any = true
+        let pct = if total == 0 { 0.0 } else { bytes.to_f64() / total.to_f64() * 100.0 }
+        let barw = std.num.max(w * (bytes.to_f64() / most.to_f64()).to_f32(), 2.0)
+        v.stack("ty$t", ui.Box { w: .Fixed(w), h: .Fixed(27.0), style: v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(ink(SOLID, 1.0)) }) }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, barw, 27.0), fill: ink(0x5a2a31, 0.85), border_color: ui.Color.clear() })
+            v.row("tyline$t", ui.Box { h: .Fill, w: .Fixed(w), align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+                v.text("name", type_label(t, a.chinese), font(mut v, 12.5, ui.FACE_MEDIUM, 0.96))
+                v.space()
+                v.text("pct", "${fixed(pct, 0)}%", font(mut v, 11.5, ui.FACE_REGULAR, 0.64))
+                v.text("size", size_text(bytes), font(mut v, 12.5, ui.FACE_MEDIUM, 0.9))
+            }
+        }
+        v.spacer("tg$t", .Fill, .Fixed(4.0))
+    }
+    if !any { v.text("notypes", tr(a, "这里没有文件", "No files here"), font(mut v, 12.0, ui.FACE_REGULAR, 0.6)) }
+    v.spacer("b2", .Fill, .Fixed(8.0))
+    v.row("bigHead", ui.Box { w: .Fixed(w), h: .Fixed(24.0), align: .Center }) { mut v =>
+        v.text("title", tr(a, "最大文件", "Largest files"), font(mut v, 12.0, ui.FACE_SEMIBOLD, 0.84))
+        v.space()
+        v.text("hint", tr(a, "≥ 1 MB 的前 200 个", "≥ 1 MB · top 200"), font(mut v, 11.0, ui.FACE_MEDIUM, 0.55))
+    }
+    if a.note != "" { v.text("note", a.note, font(mut v, 12.0, ui.FACE_MEDIUM, 0.85)); v.spacer("ng", .Fill, .Fixed(6.0)) }
+    let rows = browse_rows(a)
+    let n = a.big_files.len()
+    let start = a.page * rows
+    let end = std.num.min(start + rows, n)
+    if n == 0 { v.text("nobig", tr(a, "没有文件", "No files"), font(mut v, 12.0, ui.FACE_REGULAR, 0.6)) }
+    for pos in start..end {
+        let node = a.big_files[pos]
+        let bytes = d.bytes(node)
+        if bytes == 0 { continue }
+        v.row_ix(node.to_u64(), ui.Box { w: .Fixed(w), h: .Fixed(33.0), align: .Center, gap: 6.0, style: v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(LIFTED, 1.0)) }) }) { mut v =>
+            v.on_click(.Pick(node))
+            v.col("info$node", ui.Box { w: .Fixed(w - 78.0) }) { mut v =>
+                v.text("name", fit(mut v, d.name(node), w - 80.0, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), font(mut v, 12.5, ui.FACE_MEDIUM, 0.96))
+                v.text("where", fit(mut v, path_text(a, d.parent(node)), w - 80.0, ui.Font.sized(10.5, ui.FACE_REGULAR), .Front), font(mut v, 10.5, ui.FACE_REGULAR, 0.55))
+            }
+            v.space()
+            v.text("size", size_text(bytes), font(mut v, 12.0, ui.FACE_MEDIUM, 0.78))
+        }
+    }
+    if n > rows {
+        v.spacer("pg", .Fill, .Fixed(2.0))
+        v.row("pager", ui.Box { w: .Fixed(w), align: .Center, gap: 6.0, h: .Fixed(26.0) }) { mut v =>
+            let pages = (n + rows - 1) / rows
+            if a.page > 0 { v.button_box("prev", "‹", .Fixed(28.0), .Fixed(24.0), control(mut v, false), .Page(false)) }
+            let room = if a.page > 0 && a.page + 1 < pages { w - 70.0 } else { w - 36.0 }
+            v.text("range", tr(a, "第 ${a.page + 1} / $pages 页", "Page ${a.page + 1} of $pages"), font(mut v, 11.5, ui.FACE_MEDIUM, 0.62))
+            v.space()
+            if a.page + 1 < pages { v.button_box("next", "›", .Fixed(28.0), .Fixed(24.0), control(mut v, false), .Page(true)) }
         }
     }
 }
@@ -647,7 +750,9 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
     v.col("card", ui.Box { w: .Fixed(w), style: s, gap: 3.0 }) { mut v =>
         let plain = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 4.0), color: .Some(ink(BONE, 0.92)), bg: .Some(ink(0x332a2c, 1.0)), hover_bg: .Some(ink(0x453a3c, 1.0)) })
         let item = a.item()
-        let kind = if item is .Some(it) { kind_label(a, it.kind) } else { tr(a, "单个大文件", "One large file") }
+        let kind = if item is .Some(it) { kind_label(a, it.kind) }
+            else if a.browse { if d.is_dir(node) { tr(a, "文件夹", "Folder") } else { tr(a, "文件", "File") } }
+            else { tr(a, "单个大文件", "One large file") }
         let name = if item is .Some(it) { title(d, it) } else { d.name(node) }
         v.row("title", ui.Box { w: .Fixed(w - 34.0), align: .Center }) { mut v =>
             v.text("kind", kind, font(mut v, 12.0, ui.FACE_MEDIUM, 0.72))
@@ -664,29 +769,34 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         v.row("details", ui.Box { w: .Fixed(w - 34.0), align: .Center, gap: 4.0 }) { mut v =>
             let size = size_text(d.bytes(node))
             let desktop = std.os.target_os() == 1 || std.os.target_os() == 2
-            let points: f32 = if desktop && d.is_dir(node) && v.measure_text(size, ui.Font.sized(32.0, SERIF)) > w - 190.0 { 22.0 } else { 32.0 }
+            let buttons: f32 = if d.is_dir(node) && node != a.focus { if a.chinese { 162.0 } else { 178.0 } } else if d.is_dir(node) { if a.chinese { 118.0 } else { 128.0 } } else { if a.chinese { 72.0 } else { 80.0 } }
+            let points: f32 = if desktop && v.measure_text(size, ui.Font.sized(32.0, SERIF)) > w - buttons - 44.0 { 22.0 } else { 32.0 }
             v.text("size", size, font(mut v, points, SERIF, 1.0))
             if desktop {
                 v.space()
-                if d.is_dir(node) { v.button_box("open", tr(a, "打开", "Open"), .Fixed(if a.chinese { 48.0 } else { 52.0 }), .Fixed(26.0), plain, .OpenFolder) }
-                v.button_box("copy", tr(a, "复制路径", "Copy Path"), .Fixed(if a.chinese { 76.0 } else { 82.0 }), .Fixed(26.0), plain, .CopyPath)
+                if d.is_dir(node) && node != a.focus { v.button_box("enter", tr(a, "进入", "Enter"), .Fixed(if a.chinese { 40.0 } else { 46.0 }), .Fixed(26.0), plain, .Go(node)) }
+                if d.is_dir(node) { v.button_box("open", tr(a, "打开", "Open"), .Fixed(if a.chinese { 40.0 } else { 42.0 }), .Fixed(26.0), plain, .OpenFolder) }
+                v.button_box("copy", tr(a, "复制路径", "Copy Path"), .Fixed(if a.chinese { 68.0 } else { 76.0 }), .Fixed(26.0), plain, .CopyPath)
             }
         }
         if item is .Some(it) {
             if !a.reading && it.kind != .Tree { v.text("age", tr(a, "上次修改 ${age_text_lang(it.age_days(d.now), a.chinese)}", "Last change ${age_text_lang(it.age_days(d.now), a.chinese)}"), font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
             v.text("back", if it.kind == .Tree { tr(a, "仅检查 · 不会移动文件", "Review only · no files will move") } else if d.bloat(node) == 0 { tr(a, "不在当前筛选范围内", "Outside the current filters") } else { remedy_text(a, it.kind) }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
-        } else { v.text("back", tr(a, "盘脉无法判断你是否需要它", "Vein cannot tell if you need it"), font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
+        } else {
+            let back = if a.browse && d.is_dir(node) { tr(a, "浏览模式 · 随时可在“清理”中处理", "Browsing · cleanup is one tab away") } else { tr(a, "盘脉无法判断你是否需要它", "Vein cannot tell if you need it") }
+            v.text("back", back, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
+        }
         v.spacer("gap", .Fill, .Fixed(if a.h < 695.0 { 6.0 } else { 12.0 }))
         if a.note != "" { v.text("note", a.note, font(mut v, 12.0, ui.FACE_MEDIUM, 0.9)); v.spacer("ng", .Fill, .Fixed(8.0)) }
         v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
-            let can_trash = d.can_trash(node)
-            let reveal_w: f32 = if can_trash { if a.chinese { 116.0 } else { 76.0 } } else { w - 34.0 }
-            if can_trash {
+            let can_remove = d.can_remove(node)
+            let reveal_w: f32 = if can_remove { if a.chinese { 116.0 } else { 76.0 } } else { w - 34.0 }
+            if can_remove {
                 let red = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 5.0), opacity: if a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
                 let text = if a.reading { tr(a, "扫描中…", "Scanning…") } else if a.busy { tr(a, "移动中…", "Moving…") } else if a.armed { tr(a, "确认移至回收站", "Confirm move to Trash") } else { tr(a, "移至回收站", "Move to Trash") }
                 v.button_box("drain", text, .Fixed(w - 34.0 - 8.0 - reveal_w), .Fixed(34.0), red, .Drain)
             }
-            v.button_box("reveal", if can_trash { tr(a, "打开所在文件夹", "Reveal") } else { tr(a, "在文件资源管理器中显示", "Show in File Explorer") }, .Fixed(reveal_w), .Fixed(34.0), plain, .Reveal)
+            v.button_box("reveal", if can_remove { tr(a, "打开所在文件夹", "Reveal") } else { tr(a, "在文件资源管理器中显示", "Show in File Explorer") }, .Fixed(reveal_w), .Fixed(34.0), plain, .Reveal)
         }
     }
 }

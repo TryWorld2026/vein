@@ -1,7 +1,7 @@
 /// The tree of a disk with its bloat marked, complete or still growing.
 namespace vein
 
-@derive(Copy) pub struct FolderId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
+@derive(Copy, Eq) pub struct FolderId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
 
 @derive(Copy) pub struct Node {
     /// Bytes in and below the node.
@@ -18,6 +18,9 @@ namespace vein
     role: u8 = UNSEEN
     dir: bool = false
     incomplete: bool = false
+    identity: FolderId = FolderId {}
+    files: u64 = 0
+    types: [u64; 9] = [0u64; 9]
 }
 
 // What a node is to the bloat rules.
@@ -91,6 +94,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     let i = l.id.to_u64()
     if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
     d.nodes[i].marks = l.marks
+    d.nodes[i].identity = l.identity
     if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
@@ -122,13 +126,22 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
             bytes: kid.bytes, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
             name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
         }
+        d.nodes[c].identity = kid.identity
+        if !kid.dir {
+            d.nodes[c].files = 1
+            if kid.bytes > 0 { d.nodes[c].types[kid.type_ix.to_u64()] = kid.bytes }
+        }
         d.nodes[i].first = kid.id
         sum += kid.bytes
     }
     d.add_bytes(l.id, sum)
+    d.add_tally(l.id, l.types, l.files.to_u64())
     for k in l.links_at.to_u64()..l.links_end.to_u64() {
         let same_file = b.links[k]
-        if d.counted.insert(same_file.shared) { d.add_bytes(same_file.id, same_file.bytes) }
+        if d.counted.insert(same_file.shared) {
+            d.add_bytes(same_file.id, same_file.bytes)
+            d.add_type(same_file.id, same_file.type_ix.to_u64(), same_file.bytes)
+        }
     }
     true
 }
@@ -170,6 +183,28 @@ priv fn Disk.add_bytes(mut d: Disk, node: u32, bytes: u64) {
         if i == 0 { break }
         i = d.nodes[i].parent.to_u64()
         continue()
+    }
+}
+
+/// Adds bytes of one file type to a node and everything around it.
+priv fn Disk.add_type(mut d: Disk, node: u32, t: u64, bytes: u64) {
+    if bytes == 0 { return }
+    let i = node.to_u64()
+    loop {
+        d.nodes[i].types[t] += bytes
+        if i == 0 { break }
+        i = d.nodes[i].parent.to_u64()
+    }
+}
+
+/// Adds the direct file totals of one folder to it and everything around it.
+priv fn Disk.add_tally(mut d: Disk, node: u32, types: [u64; 9], files: u64) {
+    let i = node.to_u64()
+    loop {
+        d.nodes[i].files += files
+        for t in 0..TYPE_COUNT { d.nodes[i].types[t] += types[t] }
+        if i == 0 { break }
+        i = d.nodes[i].parent.to_u64()
     }
 }
 
@@ -298,16 +333,21 @@ fn Disk.covered(d: Disk, node: u32) -> bool {
     false
 }
 
-/// Takes a folder that went to the Trash out of every total.
+/// Takes a folder or file that went to the Trash out of every total.
 pub fn Disk.remove(mut d: Disk, node: u32) {
     let bytes = d.bytes(node)
+    let files = d.nodes[node.to_u64()].files
+    let types = d.nodes[node.to_u64()].types
     let i = node.to_u64()
     loop {
         d.nodes[i].bytes = d.nodes[i].bytes.saturating_sub(bytes)
+        d.nodes[i].files = d.nodes[i].files.saturating_sub(files)
+        for t in 0..TYPE_COUNT { d.nodes[i].types[t] = d.nodes[i].types[t].saturating_sub(types[t]) }
         if i == 0 { break }
         i = d.nodes[i].parent.to_u64()
         continue()
     }
+    d.files = d.files.saturating_sub(files)
     if d.item_at(node) is .Some(ix) { d.items[ix].gone = true }
 }
 
@@ -358,3 +398,6 @@ pub fn Disk.bytes(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].bytes }
 pub fn Disk.bloat(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].bloat }
 pub fn Disk.parent(d: Disk, node: u32) -> u32 { d.nodes[node.to_u64()].parent }
 pub fn Disk.is_dir(d: Disk, node: u32) -> bool { d.nodes[node.to_u64()].dir }
+pub fn Disk.files_in(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].files }
+pub fn Disk.type_bytes(d: Disk, node: u32, t: u64) -> u64 { d.nodes[node.to_u64()].types[t] }
+pub fn Disk.identity_of(d: Disk, node: u32) -> FolderId { d.nodes[node.to_u64()].identity }

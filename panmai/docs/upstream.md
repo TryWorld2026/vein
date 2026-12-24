@@ -20,6 +20,16 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 保留的本地 Windows 实现（不随上游改）：原生 Win32 快速扫描、HLSL 材质着色器、Windows 回收站（启用）、`%USERPROFILE%` 默认根目录、中英 i18n。
 
+## 本地产品化扩展（Stage A，2026-12）
+
+在保持上游逻辑不变的前提下，Vein 在 Windows 上新增了通用磁盘查看能力（不来自 Leech，需要本地维护）：
+
+- **固定盘切换**：`recycle_win.c` 的 `blood_vein_fixed_drives`（`GetLogicalDriveStringsW` + `DRIVE_FIXED`）与 `main.blood` 的 `DriveHost.fixed_drives`；`Msg.Drive(path)` 切换根目录并重扫。
+- **类型与计数累计**：`bloat.blood` 的 `file_type_of` / `type_label`（`TYPE_COUNT = 9` 类扩展名归并）；`scan.blood` 的 `Batch.add_kid_full` 记录每个文件的类型、大小和身份；`disk.blood` 在 `Node` 上累计 `files` / `types` / `identity`，`Disk.remove` 同步扣减，`add_type` / `add_tally` 向上传播；硬链接去重后计入类型。
+- **浏览模式**：`app.blood` 的 `browse`（默认 true）、三视图切换（`浏览` / `清理` / `树`）、`Msg.Browse`、`rebuild_big_files`（≥ 1 MB 的前 200 项）；`look.blood` 的 `browse_panel`（文件卡片、空间类型条、最大文件列表）；`Disk.files_in` / `Disk.type_bytes` / `Disk.biggest`。
+- **任意项安全移除**：`Disk.can_remove`（有身份的文件夹或 ≥ 1 MB 文件，排除根、worktree、Trash）；`Bulk.move_folders` / `App.Drain` 统一走 `Disk.trash_job` + `FolderId` 核对。
+- **测试**：`vein_tests.blood` 扩到 38 项（类型映射、累计与扣减、浏览导航、文件移除边界、固定盘列表、视图切换等）。
+
 ## 同步 Leech 上游
 
 1. `git clone --depth 1 https://github.com/cyriltovena/leech "$TEMP/leech-ref"`。

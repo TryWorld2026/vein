@@ -82,6 +82,7 @@ priv struct Work { id: u32, path: str }
     /// Unix seconds of the newest file directly in the folder.
     newest: u32
     marks: u16
+    types: [u64; 9] = [0u64; 9]
     kids_at: u32
     kids_end: u32 = 0
     links_at: u32
@@ -91,11 +92,11 @@ priv struct Work { id: u32, path: str }
 }
 
 /// A subfolder, or a file large enough for a node.
-@derive(Copy) priv struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, newest: u32 }
+@derive(Copy) priv struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, newest: u32, type_ix: u8 = 8, identity: FolderId = FolderId {} }
 
 /// A file with several names, or one of several clones that share their blocks. The space exists
 /// once, so only the first one found counts.
-@derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64 }
+@derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64, type_ix: u8 = 8 }
 
 pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
 
@@ -105,6 +106,12 @@ fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newes
     let name_at = b.names.len().to_u32()
     b.names.push_bytes(name)
     b.kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir, bytes, newest })
+}
+
+fn Batch.add_kid_full(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32, identity: FolderId, type_ix: u8) {
+    let name_at = b.names.len().to_u32()
+    b.names.push_bytes(name)
+    b.kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir, bytes, newest, type_ix, identity })
 }
 
 pub struct Scan {
@@ -264,7 +271,8 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                         if name != "$$Recycle.Bin" && name != "System Volume Information" {
                             if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
                             let id = s.next_id.fetch_add(1, .Relaxed)
-                            out.add_kid(id, nb.view_of(), true, 0, 0)
+                            let dir_id = FolderId { device: identity.device, ino: key, seconds: modified, nanos }
+                            out.add_kid_full(id, nb.view_of(), true, 0, 0, dir_id, 8)
                             mine.push(Work { id, path })
                         }
                     } else {
@@ -275,15 +283,18 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                         let bytes = std.bytes.load_u64_le(src, off + WIN_FIBDI_END_OF_FILE)
                         // The 64-bit NTFS file id is the same for every hard link of a file.
                         let shared = key != 0
+                        let type_ix = file_type_of(nb.view_of()).to_u8()
+                        if !shared { me.types[type_ix.to_u64()] += bytes }
                         let id = if bytes >= BIG_FILE {
                             let kid_id = s.next_id.fetch_add(1, .Relaxed)
-                            out.add_kid(kid_id, nb.view_of(), false, if shared { 0 } else { bytes }, modified)
+                            let file_id = FolderId { device: identity.device, ino: key, seconds: modified, nanos }
+                            out.add_kid_full(kid_id, nb.view_of(), false, if shared { 0 } else { bytes }, modified, file_id, type_ix)
                             kid_id
                         } else {
                             if !shared { me.loose += bytes }
                             job.id
                         }
-                        if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes }) }
+                        if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes, type_ix }) }
                     }
                 }
             }
@@ -322,8 +333,10 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
                 if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                 if name == "$$Recycle.Bin" || name == "System Volume Information" { continue }
                 if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
+                let dst: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(path)?) } catch { std.sys.IoError { .. } => .None }
+                let did = if dst is .Some(ds) { stat_identity(ds) } else { FolderId {} }
                 let id = s.next_id.fetch_add(1, .Relaxed)
-                out.add_kid(id, nb.view_of(), true, 0, 0)
+                out.add_kid_full(id, nb.view_of(), true, 0, 0, did, 8)
                 mine.push(Work { id, path })
                 continue
             }
@@ -345,15 +358,18 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
                 if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
                 me.newest = std.num.max(me.newest, modified)
                 let shared = key != 0
+                let ino = st.inode ^ st.inode_hi
+                let type_ix = file_type_of(nb.view_of()).to_u8()
+                if !shared { me.types[type_ix.to_u64()] += bytes }
                 let id = if bytes >= BIG_FILE {
                     let kid_id = s.next_id.fetch_add(1, .Relaxed)
-                    out.add_kid(kid_id, nb.view_of(), false, if shared { 0 } else { bytes }, modified)
+                    out.add_kid_full(kid_id, nb.view_of(), false, if shared { 0 } else { bytes }, modified, FolderId { device: st.dev, ino, seconds: modified, nanos: nanos.to_u32() }, type_ix)
                     kid_id
                 } else {
                     if !shared { me.loose += bytes }
                     job.id
                 }
-                if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes }) }
+                if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes, type_ix }) }
             } else {
                 let mark = if mark0 == CACHE_TAG { 0 } else { mark0 }
                 me.marks = me.marks | mark

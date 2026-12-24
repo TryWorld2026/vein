@@ -20,7 +20,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan, Lang }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Lang }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -36,6 +36,9 @@ pub struct App {
     /// How to name the folder that is read, and whether it is the whole disk.
     place: str
     whole: bool = false
+    /// Show the whole disk: space by type and largest files, with cleanup one tab away.
+    browse: bool = true
+    drives: Vec<str> = []
     /// Show the interface in Chinese (default) or English.
     chinese: bool = true
     disk: Disk
@@ -82,8 +85,12 @@ pub struct App {
     took: f32 = 0.0
     time: f32 = 0.0
     copy_path: Option<str> = .None
+    big_files: Vec<u32> = []
     jobs: Vec<Job> = []
 }
+
+/// How many rows of the overall largest files fit in the browse panel.
+pub fn browse_rows(a: App) -> u64 { std.num.clamp((a.h - 610.0) / 34.0, 2.0, 10.0).to_u64() }
 
 pub fn App.map_size(a: App) -> (f32, f32) {
     (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
@@ -161,6 +168,21 @@ pub fn App.grew(mut a: App, reading: bool) {
     a.disk.finish()
     if a.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
     a.lay_out(true)
+    a.rebuild_big_files()
+}
+
+/// Rebuilds the overall largest files list from the scan; the scan is finished, so it never grows.
+fn App.rebuild_big_files(mut a: App) {
+    a.big_files.clear()
+    for i in 0..a.disk.nodes.len() {
+        let n = a.disk.nodes[i]
+        if !n.dir && n.bytes > 0 { a.big_files.push(i.to_u32()) }
+    }
+    let nodes: view Vec<Node> = a.disk.nodes
+    a.big_files.sort_by { (x: u32, y: u32) -> Ordering => nodes[y.to_u64()].bytes.cmp(nodes[x.to_u64()].bytes) }
+    let kept: Vec<u32> = []
+    for i in 0..std.num.min(a.big_files.len(), 200u64) { kept.push(a.big_files[i]) }
+    a.big_files = move kept
 }
 
 pub fn App.take(mut a: App, move done: Done) {
@@ -180,16 +202,30 @@ pub fn App.take(mut a: App, move done: Done) {
             let bytes = a.disk.bytes(node)
             a.disk.remove(node)
             a.note = tr(a, "${size_text(bytes)} 已在回收站。清空回收站即可释放空间。", "${size_text(bytes)} is in the Trash. Empty it to free the space.")
-            a.after_trash(bytes)
+            a.after_trash(node, bytes)
         }
     }
 }
 
-fn App.after_trash(mut a: App, bytes: u64) {
+fn App.after_trash(mut a: App, node: u32, bytes: u64) {
     a.drained += bytes
     if a.flow.open { a.review = true }
-    a.picked = .None
-    a.refilter()
+    if a.picked is .Some(p) { if p == node { a.picked = .None } }
+    if a.focus == node {
+        // The folder being shown is gone: step up.
+        a.focus = a.disk.parent(node)
+        a.past.clear()
+        a.cells.clear()
+        a.zoom = 1.0
+        a.inward = false
+        a.gate = ui.Rect.zero()
+        if !a.reading { a.refilter() }
+        a.lay_out(true)
+        a.rebuild_big_files()
+        return
+    }
+    if !a.reading { a.refilter() } else { a.collect_results() }
+    a.rebuild_big_files()
     if a.flow.open || a.flow.spread > 0.0 { a.lay_out(true); return }
     a.ebb = EBB
     for c in mut a.cells { if c.level > c.goal { c.splash(0.0, 90.0); c.stir = 1.0 } }
@@ -290,6 +326,13 @@ pub fn App.act(mut a: App, msg: Msg) {
     }
     match msg {
         .Lang => { a.chinese = !a.chinese; a.note = "" }
+        .Browse => {
+            if a.reading || a.browse { return }
+            a.browse = true
+            a.filters = Filters {}
+            a.matches_only = false
+            a.filter_changed()
+        }
         .ToggleFolder(node) => a.toggle_folder(node)
         .ClearBulk => { a.bulk = Bulk {} }
         .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
@@ -339,7 +382,8 @@ pub fn App.act(mut a: App, msg: Msg) {
             } else { a.picked = .Some(n) }
         }
         .Trees(on) => {
-            if a.reading || a.busy || a.filters.trees == on { return }
+            if a.reading || a.busy || (!a.browse && a.filters.trees == on) { return }
+            a.browse = false
             a.filters.trees = on
             a.filters.categories = 0
             a.matches_only = a.filters.active()
@@ -365,8 +409,13 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
         .Sort => { a.oldest = !a.oldest; a.collect_results() }
         .Page(next) => {
-            if next && (a.page + 1) * a.page_size() < a.results.len() { a.page += 1 }
-            if !next && a.page > 0 { a.page -= 1 }
+            if a.browse {
+                if next && (a.page + 1) * browse_rows(a) < a.big_files.len() { a.page += 1 }
+                if !next && a.page > 0 { a.page -= 1 }
+            } else {
+                if next && (a.page + 1) * a.page_size() < a.results.len() { a.page += 1 }
+                if !next && a.page > 0 { a.page -= 1 }
+            }
         }
         .Hover { x, y } => {
             if a.flow.spread > 0.0 {
@@ -409,7 +458,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.disk.bytes(c.node) == 0 { return }
             a.armed = false
             a.note = ""
-            if a.disk.is_dir(c.node) && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
+            if a.disk.is_dir(c.node) && (a.browse || !(a.disk.item_at(c.node) is .Some(_))) { a.picked = .None; a.go(c.node); return }
             a.picked = .Some(c.node)
             a.cells[i].splash(x - c.at.x, 150.0)
         }
@@ -458,7 +507,9 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.filter_changed()
         }
         .Pick(node) => {
-            if a.reading || a.disk.bloat(node) == 0 { return }
+            if a.reading { return }
+            if !(a.browse || node == a.focus) && a.disk.bloat(node) == 0 { return }
+            if a.browse && a.disk.bytes(node) == 0 { return }
             a.armed = false
             // Keep the map and result page in place when inspecting a row.
             a.picked = .Some(node)
@@ -467,12 +518,19 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
         .Locate => { if a.picked is .Some(node) { a.go(a.disk.parent(node)) } }
         .Drain => {
-            let .Some(it) = a.item() else { return }
-            if a.busy || a.reading || !a.disk.can_trash(it.node) { return }
+            let node = a.picked ?? a.focus
+            if a.busy || a.reading || !a.disk.can_remove(node) { return }
             if !a.armed { a.armed = true; return }
             a.armed = false
             a.busy = true
-            a.jobs.push(a.disk.trash_job(it.node))
+            a.jobs.push(a.disk.trash_job(node))
+        }
+        .DrainFocus => {
+            if a.busy || a.reading || !a.disk.can_remove(a.focus) { return }
+            if !a.armed { a.armed = true; return }
+            a.armed = false
+            a.busy = true
+            a.jobs.push(a.disk.trash_job(a.focus))
         }
         .OpenFolder | .CopyPath => {
             if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
@@ -489,30 +547,44 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
         .Rescan => {
             if a.busy { return }
-            a.busy = true
-            a.reading = true
-            a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
-            a.bars = [Bar {}; 15]
-            a.disk = Disk.new(a.disk.root, a.disk.now)
-            a.focus = 0
-            a.armed = false
-            a.note = ""
-            a.ebb = 0.0
-            a.hover = .None
-            a.mouse = .None
-            a.reviews = std.Map.new()
-            a.results.clear()
-            a.page = 0
-            a.matches_only = false
-            a.zoom = 1.0
-            a.picked = .None
-            a.filters = Filters {}
-            a.took = 0.0
-            a.cells.clear()
-            a.past.clear()
-            a.jobs.push(.Scan)
+            a.begin_scan(a.disk.root.clone())
+        }
+        .Drive(path) => {
+            if a.busy || a.reading || path == a.disk.root { return }
+            a.whole = path == "/" || (path.len() == 3 && path.ends_with(":/"))
+            a.place = if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+            a.space = Space {}
+            a.disk.root = path.clone()
+            a.begin_scan(path)
         }
     }
+}
+
+/// Resets the view and starts reading `root` again (Rescan or another drive).
+fn App.begin_scan(mut a: App, root: str) {
+    a.busy = true
+    a.reading = true
+    a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
+    a.bars = [Bar {}; 15]
+    a.disk = Disk.new(root, a.disk.now)
+    a.focus = 0
+    a.armed = false
+    a.note = ""
+    a.ebb = 0.0
+    a.hover = .None
+    a.mouse = .None
+    a.reviews = std.Map.new()
+    a.results.clear()
+    a.page = 0
+    a.matches_only = false
+    a.zoom = 1.0
+    a.picked = .None
+    a.filters = Filters {}
+    a.took = 0.0
+    a.cells.clear()
+    a.past.clear()
+    a.big_files.clear()
+    a.jobs.push(.Scan)
 }
 
 /// Use the same denominator for all rows, even during a partial scan.

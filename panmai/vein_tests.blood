@@ -199,10 +199,12 @@ priv fn with_item(kind: Kind) -> App {
     d.merge(one(0, 1, 0))
     d.merge(one(1, NONE, 5_000_000))
     d.nodes[1].role = BLOAT
-    d.items.push(Item { node: 1, kind })
+    let id = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d.items.push(Item { node: 1, kind, identity: id })
     d.owner.insert(1, 0)
+    d.nodes[1].identity = id
     d.measure(Filters {}, 0)
-    App { place: "/x", disk: move d, picked: .Some(1) }
+    App { place: "/x", disk: move d, picked: .Some(1), browse: false }
 }
 
 test "one press on Drain only arms it" {
@@ -296,7 +298,7 @@ priv fn project_folders() -> App {
         d.nodes[i.to_u64()].role = BLOAT
         d.items.push(Item { node: i, kind: if i == 6 { .Python } else if i == 4 { .Rust } else { .Node } })
     }
-    let a = App { place: "/x", disk: move d }
+    let a = App { place: "/x", disk: move d, browse: false }
     a.resize(900.0, 640.0)
     a.grew(false)
     move a
@@ -673,4 +675,81 @@ test "folder shortcuts target the current map folder without an inspector" {
     assert a.copy_path == Option.Some("/x")
     scene.input_with(mut a, .Key { key: .Char { ch: 'o' }, mods: ui.Mods { cmd: true } }, draw, test_action)
     assert a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x" }
+}
+
+test "file type, count and identity totals reach every folder and leave on removal" {
+    assert type_label(0, true) == "视频" && type_label(8, false) == "Other"
+    assert file_type_of(std.bytes.of_str("movie.MP4").view_of()) == 0
+    assert file_type_of(std.bytes.of_str("photo.png").view_of()) == 1
+    assert file_type_of(std.bytes.of_str("song.flac").view_of()) == 2
+    assert file_type_of(std.bytes.of_str("a.tar.gz").view_of()) == 3
+    assert file_type_of(std.bytes.of_str("README.md").view_of()) == 4
+    assert file_type_of(std.bytes.of_str("main.rs").view_of()) == 5
+    assert file_type_of(std.bytes.of_str("app.exe").view_of()) == 6
+    assert file_type_of(std.bytes.of_str("disk.iso").view_of()) == 7
+    assert file_type_of(std.bytes.of_str("LICENSE").view_of()) == 8
+    assert file_type_of(std.bytes.of_str("trailing.").view_of()) == 8
+
+    let d = Disk.new("/x", 0)
+    let fid = FolderId { device: 1, ino: 22, seconds: 10, nanos: 5 }
+    let b = Batch.new()
+    b.add_kid(1, std.bytes.of_str("proj").view_of(), true, 0, 0)
+    b.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    b.add_kid_full(2, std.bytes.of_str("movie.mp4").view_of(), false, 10_000_000, 50, fid, 0)
+    b.add_kid_full(3, std.bytes.of_str("note.md").view_of(), false, 30, 20, FolderId {}, 4)
+    b.listed.push(Listed { id: 1, loose: 30, files: 2, newest: 50, marks: 0, kids_at: 1, kids_end: 3, links_at: 0, identity: FolderId { device: 1, ino: 1, seconds: 5, nanos: 0 }, types: [10_000_000, 0, 0, 0, 30, 0, 0, 0, 0] })
+    d.merge(move b)
+    d.measure(Filters {}, 0)
+    assert d.files_in(0) == 2 && d.files_in(1) == 2 && d.files_in(2) == 1
+    assert d.type_bytes(0, 0) == 10_000_000 && d.type_bytes(0, 4) == 30
+    assert d.type_bytes(1, 0) == 10_000_000 && d.type_bytes(2, 0) == 10_000_000
+    assert d.identity_of(2) == fid && d.identity_of(1).ino == 1
+    assert d.can_remove(1) && d.can_remove(2) && !d.can_remove(0) && !d.can_remove(3)
+    d.remove(2)
+    assert d.files_in(0) == 1 && d.type_bytes(0, 0) == 0 && d.type_bytes(0, 4) == 30
+    d.remove(1)
+    assert d.files_in(0) == 0 && d.type_bytes(0, 4) == 0 && d.bytes(0) == 0
+}
+
+test "browse reaches folders and files and keeps cleanup on the focused folder" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, 2, 0))
+    d.merge(one(2, NONE, 3_000_000))
+    d.nodes[1].identity = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d.nodes[2].identity = FolderId { device: 1, ino: 22, seconds: 1, nanos: 0 }
+    let a = App { place: "/x", disk: move d }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    assert a.browse && a.big_files.len() == 0
+    a.act(.Browse)
+    assert a.browse
+    a.act(.Trees(true))
+    assert !a.browse && a.filters.trees
+    a.act(.Browse)
+    assert a.browse
+    a.act(.Go(2))
+    assert a.focus == 2 && a.picked.is_none()
+    a.act(.Pick(2))
+    assert a.picked == Option.Some(2)
+    a.act(.Drain)
+    assert a.armed && a.jobs.is_empty()
+    a.act(.Drain)
+    assert !a.armed && a.jobs.len() == 1 && (a.jobs[0] is .Trash { node: 2, .. })
+
+    let d2 = Disk.new("/x", 0)
+    d2.merge(one(0, 1, 0))
+    d2.merge(one(1, 2, 0))
+    d2.merge(one(2, NONE, 3_000_000))
+    d2.nodes[1].identity = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d2.nodes[2].identity = FolderId { device: 1, ino: 22, seconds: 1, nanos: 0 }
+    let b = App { place: "/x", disk: move d2 }
+    b.resize(900.0, 640.0)
+    b.grew(false)
+    b.act(.Go(2))
+    b.act(.Pick(1))
+    b.act(.DrainFocus)
+    assert b.armed && b.jobs.is_empty()
+    b.act(.DrainFocus)
+    assert !b.armed && b.jobs.len() == 1 && (b.jobs[0] is .Trash { node: 2, .. })
 }

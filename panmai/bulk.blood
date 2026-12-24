@@ -10,7 +10,7 @@ struct Bulk {
 }
 
 fn Disk.trash_job(d: Disk, node: u32) -> Job {
-    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { d.nodes[node.to_u64()].identity }
     .Trash { node, path: d.path(node), identity }
 }
 
@@ -18,6 +18,18 @@ fn Disk.can_trash(d: Disk, node: u32) -> bool {
     let .Some(ix) = d.item_at(node) else { return false }
     let it = d.items[ix]
     node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0
+}
+
+/// Any folder or large file with a recorded identity can go to the Trash, except worktrees
+/// (which are only reviewed) and the root itself.
+pub fn Disk.can_remove(d: Disk, node: u32) -> bool {
+    if node == 0 || d.bytes(node) == 0 { return false }
+    if d.item_at(node) is .Some(ix) {
+        let k = d.items[ix].kind
+        if k == .Tree || k == .Trash { return false }
+    }
+    let id = d.nodes[node.to_u64()].identity
+    id.device != 0 && id.ino != 0
 }
 
 fn App.bulk_size(a: App) -> u64 {
@@ -68,5 +80,5 @@ fn App.folder_done(mut a: App, node: u32, problem: str) {
     let failed = a.bulk.failed
     a.bulk = Bulk {}
     a.note = if failed == 0 { tr(a, "${size_text(bytes)} 已移到回收站。", "${size_text(bytes)} moved to Trash.") } else { tr(a, "${size_text(bytes)} 已移动 · $failed 个失败。", "${size_text(bytes)} moved · $failed failed.") }
-    a.after_trash(bytes)
+    a.after_trash(0, bytes)
 }
