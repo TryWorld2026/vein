@@ -52,9 +52,29 @@ jobs:
       - name: Smoke test
         run: ./vein.exe . --time
 
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe was not found after installing Inno Setup" }
+          & $iscc "installer\vein.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: vein-windows-x64
           path: vein.exe
+          if-no-files-found: error
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vein-setup-windows-x64
+          path: dist/Vein-Setup-*.exe
           if-no-files-found: error

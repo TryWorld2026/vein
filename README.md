@@ -9,7 +9,10 @@ Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://gith
 
 ## 下载
 
-Windows 10/11 x64 可执行文件见 [Releases](https://github.com/TryWorld2026/vein/releases/latest)：下载 `vein.exe` 后直接运行。
+Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/TryWorld2026/vein/releases/latest)：
+
+- **安装版（推荐）**：下载 `Vein-Setup-<版本>.exe`，运行安装向导，自动创建开始菜单快捷方式并附带卸载程序
+- **便携版**：下载 `vein.exe` 后直接运行
 
 ## 截图
 
@@ -60,6 +63,7 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 可选：生成安装包（需 Inno Setup 6）
 ```
 
 ```sh
@@ -153,6 +157,8 @@ vein/
 ├── shots.blood         离屏帧导出（intro / flow）
 ├── worktrees.blood     Git worktree 检查与建议
 ├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle）与固定盘枚举（blood_vein_fixed_drives）
+├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
+├── installer/          Inno Setup 安装脚本、品牌资源与 build.ps1
 ├── vein_tests.blood    41 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
