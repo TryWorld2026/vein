@@ -323,12 +323,12 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
             let name = e.name
             if name == "." || name == ".." { continue }
             // Never follow links or junctions: their targets are counted where they really are.
-            if e.kind == .Symlink { continue }
+            if e.kind == .Symlink { me.skipped = true; continue }
             let nb = std.bytes.of_str(name)
             let mark0 = mark_of(nb.view_of(), e.kind == .File)
             let path = join_path(job.path, name)
             if e.kind == .Dir {
-                let mark = if mark0 == CACHE_TAG { 0 } else { mark0 }
+                let mark = mark0
                 me.marks = me.marks | mark
                 if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                 if name == "$$Recycle.Bin" || name == "System Volume Information" { continue }
@@ -351,14 +351,14 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
                 let bytes = st.len
                 // NTFS file ids name the same blocks in every hard link. Counting every file
                 // through `links` makes the first name win and the rest cost nothing.
-                let key: u64 = if st.inode != 0 || st.inode_hi != 0 { st.inode } else { 0 }
+                let ino = st.inode ^ st.inode_hi
+                let key: u64 = if ino != 0 { ino } else { 0 }
                 let mark = if mark0 == CACHE_TAG { if key != 0 && valid_cache_tag(path, key, modified, nanos.to_u32()) { mark0 } else { 0 } } else { mark0 }
                 me.marks = me.marks | mark
                 if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
                 if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
                 me.newest = std.num.max(me.newest, modified)
                 let shared = key != 0
-                let ino = st.inode ^ st.inode_hi
                 let type_ix = file_type_of(nb.view_of()).to_u8()
                 if !shared { me.types[type_ix.to_u64()] += bytes }
                 let id = if bytes >= BIG_FILE {

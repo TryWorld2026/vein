@@ -77,13 +77,14 @@ pub fn Disk.merge(mut d: Disk, move b: Batch) {
     // A folder can arrive before its parent. It then waits for a later batch.
     let left = d.late.len()
     loop {
+        let before = d.nodes.len()
         let again = std.mem.replace(mut d.late, [])
         for o in move again {
             let rest: Vec<Listed> = []
             for l in o.listed { if !d.add_folder(o, l) { rest.push(l) } }
             if !rest.is_empty() { d.late.push(Batch { listed: move rest, ..move o }) }
         }
-        if d.late.is_empty() || d.late.len() == left { return }
+        if d.late.is_empty() || (d.late.len() == left && d.nodes.len() == before) { return }
         left = d.late.len()
         continue()
     }
@@ -94,7 +95,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     let i = l.id.to_u64()
     if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
     d.nodes[i].marks = l.marks
-    d.nodes[i].identity = l.identity
+    if l.identity.ino != 0 && l.identity.device != 0 { d.nodes[i].identity = l.identity }
     if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
@@ -126,7 +127,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
             bytes: kid.bytes, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
             name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
         }
-        d.nodes[c].identity = kid.identity
+        if kid.identity.ino != 0 && kid.identity.device != 0 { d.nodes[c].identity = kid.identity }
         if !kid.dir {
             d.nodes[c].files = 1
             if kid.bytes > 0 { d.nodes[c].types[kid.type_ix.to_u64()] = kid.bytes }
@@ -275,7 +276,7 @@ fn Filters.active(f: Filters) -> bool { f.trees || f.age != 0 || f.size != 0 || 
 fn Kind.bit(k: Kind) -> u32 { 1u32 << k.ix().to_u32() }
 fn Filters.selected(f: Filters, k: Kind) -> bool { (f.categories & k.bit()) != 0 }
 
-fn Disk.under(d: Disk, node: u32, scope: u32) -> bool {
+pub fn Disk.under(d: Disk, node: u32, scope: u32) -> bool {
     if scope == 0 { return true }
     let at = node
     while at != 0 && at != scope { at = d.parent(at) }
@@ -339,16 +340,62 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
     let files = d.nodes[node.to_u64()].files
     let types = d.nodes[node.to_u64()].types
     let i = node.to_u64()
+    let at = i
     loop {
-        d.nodes[i].bytes = d.nodes[i].bytes.saturating_sub(bytes)
-        d.nodes[i].files = d.nodes[i].files.saturating_sub(files)
-        for t in 0..TYPE_COUNT { d.nodes[i].types[t] = d.nodes[i].types[t].saturating_sub(types[t]) }
-        if i == 0 { break }
-        i = d.nodes[i].parent.to_u64()
+        d.nodes[at].bytes = d.nodes[at].bytes.saturating_sub(bytes)
+        d.nodes[at].bloat = 0
+        d.nodes[at].files = d.nodes[at].files.saturating_sub(files)
+        for t in 0..TYPE_COUNT { d.nodes[at].types[t] = d.nodes[at].types[t].saturating_sub(types[t]) }
+        if at == 0 { break }
+        at = d.nodes[at].parent.to_u64()
         continue()
     }
     d.files = d.files.saturating_sub(files)
-    if d.item_at(node) is .Some(ix) { d.items[ix].gone = true }
+    // Wipe the whole subtree so trashed descendants cannot reappear as files or items.
+    let stack: Vec<u32> = [node]
+    while !stack.is_empty() {
+        let n = stack[stack.len() - 1]
+        let _ = stack.try_remove(stack.len() - 1)
+        let ni = n.to_u64()
+        d.nodes[ni].bytes = 0
+        d.nodes[ni].bloat = 0
+        d.nodes[ni].files = 0
+        d.nodes[ni].types = [0u64; 9]
+        let own = d.owner.get(n) ?? NONE
+        if own != NONE {
+            let at_ix = own.to_u64()
+            d.items[at_ix].gone = true
+            d.items[at_ix].matched = false
+        }
+        let c = d.nodes[ni].first
+        while c != NONE {
+            stack.push(c)
+            c = d.nodes[c.to_u64()].next
+        }
+    }
+}
+
+/// True when `node` or a descendant is a linked worktree, the Trash category, or a linked marker.
+/// Protection must not depend on the active view or filter.
+pub fn Disk.is_protected(d: Disk, node: u32) -> bool {
+    if node == 0 { return true }
+    let stack: Vec<u32> = [node]
+    while !stack.is_empty() {
+        let at = stack[stack.len() - 1]
+        let _ = stack.try_remove(stack.len() - 1)
+        if (d.nodes[at.to_u64()].marks & LINKED) != 0 { return true }
+        let own = d.owner.get(at) ?? NONE
+        if own != NONE {
+            let it = d.items[own.to_u64()]
+            if it.kind == .Tree || it.kind == .Trash { return true }
+        }
+        let c = d.nodes[at.to_u64()].first
+        while c != NONE {
+            stack.push(c)
+            c = d.nodes[c.to_u64()].next
+        }
+    }
+    false
 }
 
 pub fn Disk.item_at(d: Disk, node: u32) -> Option<u64> {

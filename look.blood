@@ -91,6 +91,35 @@ priv fn verdict_text(a: App, s: str) -> str {
     s.clone()
 }
 
+priv fn review_text(a: App, s: str) -> str {
+    if !a.chinese { return s.clone() }
+    if s == "Unknown branch" { return "未知分支" }
+    if s == "Detached HEAD" { return "分离的 HEAD" }
+    if s == "Local state unknown" { return "本地状态未知" }
+    if s == "Clean" { return "干净" }
+    if s == "Ignored files present" { return "有被忽略的文件" }
+    if s == "Local changes or untracked files" { return "有本地改动或未跟踪文件" }
+    if s == "Remote state unknown" { return "远程状态未知" }
+    if s == "On upstream · cached" { return "与上游一致 · 缓存" }
+    if s == "No cached remote contains HEAD" { return "没有缓存远程包含 HEAD" }
+    if s == "On a remote branch · cached" { return "在某个远程分支上 · 缓存" }
+    if s == "At a GitHub branch tip · live" { return "位于 GitHub 分支末端 · 实时" }
+    if s == "PR not checked" { return "未检查 PR" }
+    if s == "No GitHub origin" { return "没有 GitHub remote" }
+    if s == "GitHub unavailable · check gh" { return "GitHub 不可用 · 请检查 gh" }
+    if s == "No PR for this commit" { return "该提交没有 PR" }
+    if s == "No exact PR head" { return "没有匹配的 PR head" }
+    if s.starts_with("Open PR #") { let n = s["Open PR #".len()..s.len()]; return "PR #$n 打开中" }
+    if s.starts_with("Merged PR #") { let n = s["Merged PR #".len()..s.len()]; return "PR #$n 已合并" }
+    if s.starts_with("Closed PR #") { let n = s["Closed PR #".len()..s.len()]; return "PR #$n 已关闭" }
+    if s.ends_with(" ahead of upstream · cached") {
+        let cut = s.len() - " ahead of upstream · cached".len()
+        let n = s[0..cut]
+        return "领先上游 $n 个提交 · 缓存"
+    }
+    s.clone()
+}
+
 priv const AGE_ZH: [str; 5] = ["不限", "1 个月", "3 个月", "6 个月", "1 年"]
 priv const SIZE_ZH: [str; 5] = ["不限", "10 MB", "100 MB", "1 GB", "5 GB"]
 
@@ -195,7 +224,7 @@ priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
         v.text("sep$i", if i > 1 && i == first { "… ›" } else { "›" }, font(mut v, size, ui.FACE_REGULAR, 0.3))
         if chain[i] == a.focus && i + 1 == chain.len() { v.text("here", short, here) }
         else {
-            let action: Msg = if a.disk.item_at(chain[i]).is_some() && a.disk.bloat(chain[i]) > 0 { .Pick(chain[i]) } else { .Go(chain[i]) }
+            let action: Msg = if !a.browse && a.disk.item_at(chain[i]).is_some() && a.disk.bloat(chain[i]) > 0 { .Pick(chain[i]) } else { .Go(chain[i]) }
             v.button_styled("c$i", short, if i + 1 == chain.len() { here } else { link }, move action)
         }
     }
@@ -232,7 +261,14 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         let r = carry(c.at, from, to)
         let k = alpha * c.seen
         if k < 0.01 || !on_map(r, full) { continue }
-        let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
+        if a.dressed {
+            let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
+        } else {
+            let fill: u32 = if c.group { if c.node == REST { 0x0f0a0c } else { 0x1c1417 } } else if c.level > 0.004 { 0x5a141c } else { 0x241a1d }
+            let hot = a.picked == Option.Some(c.node) || (a.hover == Option.Some(c.top) && c.node != REST)
+            let tone: u32 = if a.picked == Option.Some(c.node) { 0xff4654 } else if hot { 0x3a2c30 } else { fill }
+            let _ = v.paint_rect(ui.PaintRect { at: r, radius: 4.0, fill: ui.Color.from_rgb(tone, k), border_color: ui.Color.clear() })
+        }
         if !c.group && c.node != REST && c.level > 0.004 && r.h > 10.0 && r.w > 8.0 {
             let usable = r.h - 4.0
             let deep = std.num.max(usable * std.num.clamp(c.level, 0.0, 1.0), 2.0)
@@ -243,6 +279,7 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x + 2.0, sy, r.w - 4.0, 2.0), material: 0u32, radius: 1.0, fill: ui.Color.from_rgb(0xf0223c, 0.55 * k), border_color: ui.Color.clear() })
         }
     }
+    if !a.dressed { return }
     for c in cs {
         if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
         let r = carry(c.at, from, to)
@@ -508,15 +545,17 @@ priv fn tree_panel(a: App, mut v: ui.View<Msg>, w: f32) {
         if a.checking == Option.Some(it.node) { v.text("checking", tr(a, "正在检查工作树…", "Checking worktree…"), line); return }
         if a.reviews.get_view(it.node) is .Some(r) {
             v.text("verdict", verdict_text(a, r.verdict), font(mut v, 14.0, ui.FACE_SEMIBOLD, 1.0))
-            v.text("branch", fit(mut v, r.branch, w, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), line)
-            v.text("local", r.local, line)
-            v.text("remote", r.remote, line)
-            v.text("pr", r.pr, line)
+            v.text("branch", fit(mut v, review_text(a, r.branch), w, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), line)
+            v.text("local", review_text(a, r.local), line)
+            v.text("remote", review_text(a, r.remote), line)
+            v.text("pr", review_text(a, r.pr), line)
         } else {
             v.text("trust", tr(a, "仅检查你信任的仓库。", "Check only repositories you trust."), line)
             v.text("network", tr(a, "GitHub 检查通过 gh 查询该提交。", "GitHub uses gh to look up this commit."), line)
         }
-        if !a.busy {
+        if a.busy {
+            v.text("busy", tr(a, "正在检查…", "Checking…"), line)
+        } else {
             v.row("checks", ui.Box { gap: 6.0, h: .Fixed(27.0) }) { mut v =>
                 v.button_box("git", tr(a, "检查本地 Git", "Check local Git"), .Fixed(130.0), .Fixed(27.0), control(mut v, false), .CheckTree(false))
                 v.button_box("github", tr(a, "检查 Git + GitHub PR", "Check Git + GitHub PR"), .Fixed(w - 136.0), .Fixed(27.0), control(mut v, false), .CheckTree(true))
@@ -788,7 +827,7 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
             let can_remove = d.can_remove(node)
             let reveal_w: f32 = if can_remove { if a.chinese { 116.0 } else { 76.0 } } else { w - 34.0 }
             if can_remove {
-                let red = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 5.0), opacity: if a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
+                let red = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 5.0), opacity: if a.busy || a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
                 let text = if a.reading { tr(a, "扫描中…", "Scanning…") } else if a.busy { tr(a, "移动中…", "Moving…") } else if a.armed { tr(a, "确认移至回收站", "Confirm move to Trash") } else { tr(a, "移至回收站", "Move to Trash") }
                 v.button_box("drain", text, .Fixed(w - 34.0 - 8.0 - reveal_w), .Fixed(34.0), red, .Drain)
             }

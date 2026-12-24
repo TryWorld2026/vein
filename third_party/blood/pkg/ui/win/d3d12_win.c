@@ -110,6 +110,11 @@ typedef struct UiWinShared {
 } UiWinShared;
 
 static SRWLOCK      g_dev_lock = SRWLOCK_INIT;
+// Registered custom material shaders survive a D3D12 device generation change.
+static char        *g_mat_src[8];
+static uint32_t     g_mat_src_len[8];
+static char         g_mat_entry[8][64];
+static uint32_t     g_mat_entry_len[8];
 static UiWinShared *g_current[2] = { NULL, NULL }; // [0] = default (min-power HW -> WARP), [1] = forced WARP
 static uint64_t     g_next_gen[2] = { 1uLL, 1uLL };
 static bool         g_debug_layer_init = false;
@@ -389,6 +394,33 @@ static bool shared_create_pipelines(UiWinShared *s) {
     return s->quad_pso && s->vibrancy_pso && s->tri_pso && s->glyph_pso && s->stroke_pso && s->image_pso;
 }
 
+static ID3D12PipelineState *material_build_pso(UiWinShared *s, const char *src, uint32_t src_len, const char *entry, uint32_t entry_len) {
+    if (!s || !s->device || !s->root_sig || !src || src_len == 0u || !entry || entry_len == 0u || entry_len >= 64u || src_len > (16u << 20)) return NULL;
+    char name[64];
+    memcpy(name, entry, (size_t)entry_len);
+    name[entry_len] = '\0';
+    size_t pre = strlen(MAT_PS_PRELUDE);
+    char *ps_src = malloc(pre + (size_t)src_len + 1u);
+    if (!ps_src) return NULL;
+    memcpy(ps_src, MAT_PS_PRELUDE, pre);
+    memcpy(ps_src + pre, src, (size_t)src_len);
+    ps_src[pre + (size_t)src_len] = '\0';
+    ID3DBlob *vsb = NULL, *psb = NULL;
+    bool ok = compile_hlsl(MAT_VS_SRC, strlen(MAT_VS_SRC), "quad_vs", "vs_5_1", &vsb) &&
+              compile_hlsl(ps_src, pre + (size_t)src_len, name, "ps_5_1", &psb);
+    free(ps_src);
+    ID3D12PipelineState *pso = NULL;
+    if (ok && vsb && psb) {
+        pso = make_pso(s->device, s->root_sig,
+                       (const uint8_t *)ID3D10Blob_GetBufferPointer(vsb), ID3D10Blob_GetBufferSize(vsb),
+                       (const uint8_t *)ID3D10Blob_GetBufferPointer(psb), ID3D10Blob_GetBufferSize(psb),
+                       false);
+    }
+    COM_RELEASE(vsb);
+    COM_RELEASE(psb);
+    return pso;
+}
+
 static bool env_is_one(const char *name) {
     char buf[8];
     DWORD n = GetEnvironmentVariableA(name, buf, (DWORD)sizeof(buf));
@@ -483,6 +515,10 @@ static UiWinShared *shared_create_new(bool prefer_warp, uint64_t generation) {
     if (FAILED(hr) || !s->queue || !shared_create_pipelines(s)) {
         shared_destroy(s);
         return NULL;
+    }
+    // Replay every registered material onto the new device generation.
+    for (uint32_t i = 0u; i < 8u; i++) {
+        if (g_mat_src[i]) s->material_pso[i] = material_build_pso(s, g_mat_src[i], g_mat_src_len[i], g_mat_entry[i], g_mat_entry_len[i]);
     }
     return s;
 }
@@ -1294,10 +1330,7 @@ static void set_draw_cb(ID3D12GraphicsCommandList *cmd, uint32_t base_inst, uint
 
 static ID3D12PipelineState *quad_pso_for(const UiWinShared *s, uint32_t kind) {
     if (kind == 1u) return s->vibrancy_pso;
-    if (kind > 64u && kind <= 72u) {
-        ID3D12PipelineState *p = s->material_pso[kind - 65u];
-        if (p) return p;
-    }
+    if (kind > 64u && kind <= 72u) return s->material_pso[kind - 65u];
     return s->quad_pso;
 }
 
@@ -1307,6 +1340,7 @@ static void draw_quads(UiGpu *g, ID3D12GraphicsCommandList *cmd, uint32_t first,
         ID3D12PipelineState *pso = quad_pso_for(g->shared, g->quads[i].kind);
         uint32_t j = i + 1u;
         while (j < end && quad_pso_for(g->shared, g->quads[j].kind) == pso) j++;
+        if (!pso) { i = j; continue; }
         ID3D12GraphicsCommandList_SetPipelineState(cmd, pso);
         set_draw_cb(cmd, i, clip_cnt, 0u);
         ID3D12GraphicsCommandList_DrawInstanced(cmd, 6u, j - i, 0u, i);
@@ -2281,42 +2315,37 @@ uint64_t ui_gpu_debug_error_count(const UiGpu *g) {
 bool ui_gpu_register_material(UiGpu *g, uint32_t slot, const char *src, uint64_t src_len, const char *entry, uint64_t entry_len) {
     if (!g || !g->shared || slot < 1u || slot > 8u) return false;
     UiWinShared *s = g->shared;
+    uint32_t ix = slot - 1u;
     if (!src || src_len == 0u) {
         AcquireSRWLockExclusive(&g_dev_lock);
-        ID3D12PipelineState *old = s->material_pso[slot - 1u];
-        s->material_pso[slot - 1u] = NULL;
+        ID3D12PipelineState *old = s->material_pso[ix];
+        s->material_pso[ix] = NULL;
+        char *old_src = g_mat_src[ix];
+        g_mat_src[ix] = NULL;
+        g_mat_src_len[ix] = 0u;
+        g_mat_entry_len[ix] = 0u;
         ReleaseSRWLockExclusive(&g_dev_lock);
         COM_RELEASE(old);
+        free(old_src);
         return true;
     }
-    if (!entry || entry_len == 0u || entry_len >= 64u || src_len > (16u << 20)) return false;
-    char name[64];
-    memcpy(name, entry, (size_t)entry_len);
-    name[entry_len] = '\0';
-    size_t pre = strlen(MAT_PS_PRELUDE);
-    char *ps_src = malloc(pre + (size_t)src_len + 1u);
-    if (!ps_src) return false;
-    memcpy(ps_src, MAT_PS_PRELUDE, pre);
-    memcpy(ps_src + pre, src, (size_t)src_len);
-    ps_src[pre + (size_t)src_len] = '\0';
-    ID3DBlob *vsb = NULL, *psb = NULL;
-    bool ok = compile_hlsl(MAT_VS_SRC, strlen(MAT_VS_SRC), "quad_vs", "vs_5_1", &vsb) &&
-              compile_hlsl(ps_src, pre + (size_t)src_len, name, "ps_5_1", &psb);
-    free(ps_src);
-    ID3D12PipelineState *pso = NULL;
-    if (ok && vsb && psb) {
-        pso = make_pso(s->device, s->root_sig,
-                       (const uint8_t *)ID3D10Blob_GetBufferPointer(vsb), ID3D10Blob_GetBufferSize(vsb),
-                       (const uint8_t *)ID3D10Blob_GetBufferPointer(psb), ID3D10Blob_GetBufferSize(psb),
-                       false);
-    }
-    COM_RELEASE(vsb);
-    COM_RELEASE(psb);
+    if (!entry || entry_len == 0u || entry_len >= 64u || src_len == 0u || src_len > (16u << 20)) return false;
+    ID3D12PipelineState *pso = material_build_pso(s, src, (uint32_t)src_len, entry, (uint32_t)entry_len);
     if (!pso) return false;
+    char *copy = malloc((size_t)src_len);
+    if (!copy) { COM_RELEASE(pso); return false; }
+    memcpy(copy, src, (size_t)src_len);
     AcquireSRWLockExclusive(&g_dev_lock);
-    ID3D12PipelineState *old = s->material_pso[slot - 1u];
-    s->material_pso[slot - 1u] = pso;
+    ID3D12PipelineState *old = s->material_pso[ix];
+    s->material_pso[ix] = pso;
+    char *old_src = g_mat_src[ix];
+    g_mat_src[ix] = copy;
+    g_mat_src_len[ix] = (uint32_t)src_len;
+    memcpy(g_mat_entry[ix], entry, (size_t)entry_len);
+    g_mat_entry[ix][entry_len] = '\0';
+    g_mat_entry_len[ix] = (uint32_t)entry_len;
     ReleaseSRWLockExclusive(&g_dev_lock);
     COM_RELEASE(old);
+    free(old_src);
     return true;
 }

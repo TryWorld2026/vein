@@ -10,26 +10,25 @@ struct Bulk {
 }
 
 fn Disk.trash_job(d: Disk, node: u32) -> Job {
-    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { d.nodes[node.to_u64()].identity }
-    .Trash { node, path: d.path(node), identity }
+    .Trash { node, path: d.path(node), identity: d.nodes[node.to_u64()].identity }
 }
 
 fn Disk.can_trash(d: Disk, node: u32) -> bool {
     let .Some(ix) = d.item_at(node) else { return false }
     let it = d.items[ix]
-    node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0
+    let id = d.nodes[node.to_u64()].identity
+    node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0 &&
+        id.device != 0 && id.ino != 0 && !d.is_protected(node)
 }
 
 /// Any folder or large file with a recorded identity can go to the Trash, except worktrees
-/// (which are only reviewed) and the root itself.
+/// (which are only reviewed), git Trash, and the root itself.
 pub fn Disk.can_remove(d: Disk, node: u32) -> bool {
     if node == 0 || d.bytes(node) == 0 { return false }
-    if d.item_at(node) is .Some(ix) {
-        let k = d.items[ix].kind
-        if k == .Tree || k == .Trash { return false }
-    }
+    let own = d.owner.get(node) ?? NONE
+    if own != NONE && d.items[own.to_u64()].gone { return false }
     let id = d.nodes[node.to_u64()].identity
-    id.device != 0 && id.ino != 0
+    id.device != 0 && id.ino != 0 && !d.is_protected(node)
 }
 
 fn App.bulk_size(a: App) -> u64 {
@@ -55,7 +54,7 @@ fn App.move_folders(mut a: App) {
     for node in a.bulk.nodes {
         if !a.disk.can_trash(node) {
             a.bulk = Bulk {}
-            a.note = "Selection changed. Review the folders again."
+            a.note = tr(a, "所选文件夹已变化，请重新审阅。", "Selection changed. Review the folders again.")
             return
         }
     }
@@ -78,7 +77,8 @@ fn App.folder_done(mut a: App, node: u32, problem: str) {
     a.busy = false
     let bytes = a.bulk.moved
     let failed = a.bulk.failed
+    let removed = a.bulk.nodes.clone()
     a.bulk = Bulk {}
     a.note = if failed == 0 { tr(a, "${size_text(bytes)} 已移到回收站。", "${size_text(bytes)} moved to Trash.") } else { tr(a, "${size_text(bytes)} 已移动 · $failed 个失败。", "${size_text(bytes)} moved · $failed failed.") }
-    a.after_trash(0, bytes)
+    a.after_trash(removed, bytes)
 }

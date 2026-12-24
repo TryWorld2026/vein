@@ -150,7 +150,7 @@ priv fn fill(d: Disk, node: u32, area: ui.Rect, depth: u8, up: u32, matches: boo
         let y = crisp(rects[i].y + gap * 0.5)
         let r = ui.Rect.new(x, y, std.num.max(crisp(rects[i].x + rects[i].w - gap * 0.5) - x, 1.0), std.num.max(crisp(rects[i].y + rects[i].h - gap * 0.5) - y, 1.0))
         let c = Cell { node: ps[i].node, top: ps[i].node, bytes: ps[i].bytes, rect: r, at: r, depth, up }
-        let expand = if detail { c.node != REST && d.is_dir(c.node) && depth < 8 && r.w > 14.0 && r.h > 14.0 } else { d.opens(c.node) && r.w > 26.0 && r.h > 26.0 }
+        let expand = if detail { c.node != REST && d.is_dir(c.node) && depth < 8 && r.w > 14.0 && r.h > 14.0 } else { d.opens(c.node) && depth < 200 && r.w > 26.0 && r.h > 26.0 }
         if !expand { out.push(c); continue }
         c.head = r.w > 66.0 && r.h > 48.0
         let side: f32 = if depth == 0 { 5.0 } else { 3.0 }

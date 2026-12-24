@@ -17,7 +17,7 @@ Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://gith
 
 - **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，多线程扫描，扫描过程中树图实时生长
 - **盘符切换**：顶栏列出本机固定磁盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 过滤 `DRIVE_FIXED`），一键切换根目录重新扫描；一次仍只处理一个根目录
-- **浏览模式**：`浏览` 标签展示完整磁盘内容（所有文件夹与文件），点击文件夹进入、点击任意文件查看详情；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB），并可移除任意文件或文件夹
+- **浏览模式**：`浏览` 标签展示完整磁盘内容（所有文件夹与文件），点击文件夹进入、点击文件查看详情；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
 - **三视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `树`（Git worktree 检查）
 - **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
 - **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
@@ -71,13 +71,13 @@ blood build -o vein.exe
 | 顶栏路径 | 点击面包屑切换目录/返回上级 |
 | 盘符 `C:` `D:` … | 切换扫描根目录到对应固定磁盘 |
 | `浏览` / `清理` / `树` | 通用查看 / 可回收空间清理 / Git worktree 检查 |
-| 地图点击 | 浏览模式：点击文件夹进入、点击文件查看详情；红色表示可清理部分 |
+| 地图点击 | 浏览模式：点击文件夹进入、点击文件查看详情；清理模式：点击分类块选中并在卡片中处理；红色表示可清理部分 |
 | `Esc` | 返回上级 |
 | `Ctrl+R` | 重新扫描当前根目录 |
 | `Ctrl+O` | 在资源管理器中打开当前选中/聚焦的文件夹 |
 | `Ctrl+Alt+C` | 复制选中/聚焦项路径 |
 | `平面` / `3D` | 地图与 3D 剖切视图切换；3D 中拖动旋转、点击追踪 |
-| 分类行 / `T` 搜索框 | 按类别、最小体积、未修改时长过滤，支持路径关键词 |
+| 分类行 / 搜索框 | 按类别、最小体积、未修改时长过滤，支持路径关键词（搜索框点击输入，无快捷键） |
 | 勾选框 + `清理` | 批量审阅后两步确认移入回收站 |
 | `EN / 中` | 切换界面语言 |
 | 关闭窗口 | 退出 |
@@ -85,9 +85,9 @@ blood build -o vein.exe
 ### 命令行参数
 
 ```text
-vein.exe [ROOT]                         打开窗口
-vein.exe [ROOT] --time                  只扫描，打印文件/节点/分类体积与耗时
-vein.exe [ROOT] --render FROM TO [SPEED [EVERY [intro|flow]]]
+vein.exe ROOT                           打开窗口（ROOT 必填；省略会报错并退出）
+vein.exe ROOT --time                    只扫描，打印文件/节点/分类体积与耗时
+vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 ```
 
 - `--time` 示例输出：
@@ -112,9 +112,9 @@ vein.exe [ROOT] --render FROM TO [SPEED [EVERY [intro|flow]]]
 ## 安全模型
 
 - **两步确认**：`移至回收站` → `确认移至回收站`，或批量勾选后先进入审阅列表
-- **目录身份核对**：扫描时记录 `FolderId`（卷号、文件号、修改时间），移动前再次核对；目录在扫描后被替换或不可访问时拒绝执行并提示重新扫描。≥ 1 MB 的普通文件同样记录文件身份并在移入回收站前核对
-- **可移除范围**：仅限记录了身份的文件夹或 ≥ 1 MB 的文件；根目录、Git worktree、`Trash` 分类不可直接移除；普通文件在两步确认后进入回收站，可随时恢复
-- **可撤销**：一律通过 Windows 回收站删除，不使用永久删除 API
+- **目录身份核对**：扫描时记录 `FolderId`（卷号、文件号、修改时间），移动前再次核对；目录在扫描后被替换、不可访问或身份缺失时拒绝执行并提示重新扫描。≥ 1 MB 的普通文件同样记录文件身份并在移入回收站前核对
+- **可移除范围**：仅限记录了身份的文件夹或 ≥ 1 MB 的文件；根目录、Git worktree、`Trash` 分类不可直接移除（保护与当前视图/筛选无关）；普通文件在两步确认后进入回收站，可随时恢复
+- **可撤销**：通过 Windows 回收站删除，使用 `SHFileOperationW(FOF_ALLOWUNDO | FOF_WANTNUKEWARNING)`；若文件无法进入回收站会先提示，不会静默永久删除
 - **缓存保护**（与上游同步）：`CACHEDIR.TAG` 必须通过头部与目录项身份校验；遇到被跳过的 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（存在被拒目录）时其中的缓存不进入可清理列表
 - **Git 保护**：裸仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理；缓存内的独立 checkout 不保护同级缓存；`.git` 大小写变体同样识别
 - **分类边界**：`Cargo.toml` 仅普通文件生效（目录不生效）；CMake 构建排除非文件 Cargo 标记；Windows 大小写不敏感卷上的 `TARGET` 别名通过卷标志（`FILE_CASE_SENSITIVE_INFO`）判断
@@ -124,11 +124,11 @@ vein.exe [ROOT] --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 ```sh
 blood check                    # vein 自身应为 0 错误
-blood test vein_tests.blood    # 38 项测试
+blood test vein_tests.blood    # 40 项测试
 blood build -o vein.exe
 ```
 
-- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对、文件类型与计数累计、移除后统计扣减、固定盘列表、路径/大小写规则、快捷键动作
+- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对、文件类型与计数累计、移除后子树清理与焦点上移、worktree/Trash 保护、路径/大小写规则、快捷键动作
 - `blood check` 中 vendored `third_party/blood/pkg/ui` 自带的 12 条 `sealed_field_read` 警告为上游既有，不是 vein 代码问题
 
 ## 目录
@@ -163,9 +163,13 @@ vein/
 
 ## 已知限制
 
-- macOS 专属路径规则（`~/.Trash`、`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`Trash` 分类仅提示手动清空回收站
+- macOS 专属路径规则（`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`~/.Trash` 名称规则仍保留（`C:\Users\*\ .Trash` 若存在也会归入 `Trash` 并受保护）；`Trash` 分类仅提示手动清空回收站
+- hard link：同一文件的多个名字只计一份字节；≥ 1 MB 的重复名字不单独显示/可移除，清理请删除第一个名字（其余名字随文件一起删除）
+- 超过 `MAX_PATH`（260）的长路径可被扫描统计，但 `SHFileOperationW` 无法送入回收站时会报失败；预览/树图正常
+- worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
+- 固定盘列表与回收执行依赖 Windows shell；打开文件夹/定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面交互测试目前为 `vein_tests.blood` 38 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 界面交互测试目前为 `vein_tests.blood` 40 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
 

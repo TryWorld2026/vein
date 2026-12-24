@@ -605,9 +605,10 @@ test "Finder and copy use the full path and disarm Trash" {
     a.act(.Drain)
     a.act(.OpenFolder)
     assert !a.armed && a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x/f1" }
+    a.take(.Opened)
     a.disk.nodes[1].dir = false
     a.act(.OpenFolder)
-    assert a.jobs.len() == 1
+    assert a.jobs.len() == 1 && !a.busy
     a.picked = .None
     a.act(.CopyPath)
     assert a.copy_path == Option.Some("/x")
@@ -752,4 +753,40 @@ test "browse reaches folders and files and keeps cleanup on the focused folder" 
     assert b.armed && b.jobs.is_empty()
     b.act(.DrainFocus)
     assert !b.armed && b.jobs.len() == 1 && (b.jobs[0] is .Trash { node: 2, .. })
+}
+
+test "trashing a folder wipes descendants and lifts a focus inside it" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(1, 2, 0))
+    d.merge(one(2, NONE, 3_000_000))
+    d.merge(one(0, 1, 0))
+    let id = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d.nodes[1].identity = id
+    d.nodes[1].role = BLOAT
+    d.items.push(Item { node: 1, kind: .Node, identity: id })
+    d.owner.insert(1, 0)
+    d.measure(Filters {}, 0)
+    let a = App { place: "/x", disk: move d, picked: .Some(1), browse: false }
+    a.focus = 2
+    a.take(.Trashed { node: 1, problem: "" })
+    assert a.focus == 0 && a.picked.is_none()
+    assert a.disk.bytes(0) == 0 && a.disk.bytes(1) == 0 && a.disk.bytes(2) == 0
+    assert a.disk.bloat(0) == 0 && a.disk.items[0].gone && !a.disk.items[0].matched
+}
+
+test "worktree and Trash items stay protected regardless of view or filters" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, NONE, 3_000_000))
+    let id = FolderId { device: 1, ino: 11, seconds: 1, nanos: 0 }
+    d.nodes[1].identity = id
+    d.nodes[1].role = BLOAT
+    d.items.push(Item { node: 1, kind: .Tree, identity: id })
+    d.owner.insert(1, 0)
+    d.measure(Filters {}, 0)
+    assert !d.can_remove(1)
+    d.items[0].kind = .Trash
+    assert !d.can_remove(1)
+    d.items[0].kind = .Node
+    assert d.can_remove(1)
 }

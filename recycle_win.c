@@ -25,12 +25,12 @@ int blood_vein_recycle(const wchar_t *path) {
     memset(&op, 0, sizeof(op));
     op.wFunc = FO_DELETE;
     op.pFrom = from;
-    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING;
     int r = SHFileOperationW(&op);
-    DWORD err = GetLastError();
     if (did_init) CoUninitialize();
     CoTaskMemFree(from);
-    if (r != 0) return err ? (int)err : r;
+    // SHFileOperation returns its own error code (0x71 cancelled, 0x78 unable to recycle, ...).
+    if (r != 0) return r;
     if (op.fAnyOperationsAborted) return -1;
     return 0;
 }

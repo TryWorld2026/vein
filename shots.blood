@@ -13,6 +13,16 @@ priv struct Late { at: u64, batch: vein.Batch }
 /// frames to move on for each one that is written.
 pub fn run(move app: vein.App, args: [str]) -> u8 needs { ui.WindowHost, vein.MaterialHost, std.sys.Stdio, std.os.Libc, std.tasks.Tasks, std.sys.Fs, vein.WinScanSys } {
     if args.len < 2 { std.sys.Stdio.eprintln("usage: vein ROOT --render FROM TO [SPEED [EVERY [flow|intro]]]"); return 2 }
+    let from = std.num.parse_f64(args[0]) ?? -1.0
+    let to = std.num.parse_f64(args[1]) ?? -1.0
+    let speed = if args.len > 2 { std.num.parse_f64(args[2]) ?? 0.0 } else { 1.0 }
+    let every_f = if args.len > 3 { std.num.parse_f64(args[3]) ?? 0.0 } else { 1.0 }
+    let every = every_f.to_u64()
+    let mode = if args.len > 4 { args[4] } else { "" }
+    if !(from >= 0.0) || !(to >= from) || !(speed > 0.0) || !(every_f >= 1.0) || every < 1 || (mode != "" && mode != "flow" && mode != "intro") {
+        std.sys.Stdio.eprintln("vein: --render needs FROM ≤ TO in seconds, SPEED > 0, EVERY ≥ 1, mode flow|intro")
+        return 2
+    }
     let scan = vein.Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
@@ -24,7 +34,7 @@ pub fn run(move app: vein.App, args: [str]) -> u8 needs { ui.WindowHost, vein.Ma
         reader.join_ok()
     }
     tape.reverse()
-    render(move app, move tape, std.num.parse_f64(args[0]) ?? 0.0, std.num.parse_f64(args[1]) ?? 0.0, if args.len > 2 { std.num.parse_f64(args[2]) ?? 1.0 } else { 1.0 }, if args.len > 3 { (std.num.parse_f64(args[3]) ?? 1.0).to_u64() } else { 1 }, if args.len > 4 { args[4] } else { "" })
+    render(move app, move tape, from, to, speed, every, mode)
 }
 
 /// What happens when, in frames after the end of the scan.

@@ -16,7 +16,7 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 - 安全：清理前用 `FolderId`（卷号/文件号/修改时间）核对扫描时的目录，路径被替换则拒绝并提示重扫；`OpenFolder` / `CopyPath` 动作与 `Ctrl+O` / `Ctrl+Alt+C` 快捷键
 - 扫描：`CACHEDIR.TAG` 校验头与目录项身份；跳过挂载/云占位条目（Windows 上为 reparse point/cloud attributes）时保护祖先缓存；不完整扫描中的缓存不进入可清理列表
 - 分类：裸 Git 仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理并保护；缓存内的独立 checkout 不保护同级缓存；`Cargo.toml` 仅普通文件生效；CMake 排除非文件 Cargo 标记；Windows 大小写不敏感的 `TARGET` 别名与 Windows 项目根目录大小写判断
-- 测试新增 9 项（共 36 项），适配 Windows（去掉 `ln -s`/`chmod` 依赖，改用磁盘合并与真实文件验证）
+- 测试新增 9 项（共 38 项），适配 Windows（去掉 `ln -s`/`chmod` 依赖，改用磁盘合并与真实文件验证）
 
 保留的本地 Windows 实现（不随上游改）：原生 Win32 快速扫描、HLSL 材质着色器、Windows 回收站（启用）、`%USERPROFILE%` 默认根目录、中英 i18n。
 
@@ -26,9 +26,11 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 - **固定盘切换**：`recycle_win.c` 的 `blood_vein_fixed_drives`（`GetLogicalDriveStringsW` + `DRIVE_FIXED`）与 `main.blood` 的 `DriveHost.fixed_drives`；`Msg.Drive(path)` 切换根目录并重扫。
 - **类型与计数累计**：`bloat.blood` 的 `file_type_of` / `type_label`（`TYPE_COUNT = 9` 类扩展名归并）；`scan.blood` 的 `Batch.add_kid_full` 记录每个文件的类型、大小和身份；`disk.blood` 在 `Node` 上累计 `files` / `types` / `identity`，`Disk.remove` 同步扣减，`add_type` / `add_tally` 向上传播；硬链接去重后计入类型。
-- **浏览模式**：`app.blood` 的 `browse`（默认 true）、三视图切换（`浏览` / `清理` / `树`）、`Msg.Browse`、`rebuild_big_files`（≥ 1 MB 的前 200 项）；`look.blood` 的 `browse_panel`（文件卡片、空间类型条、最大文件列表）；`Disk.files_in` / `Disk.type_bytes` / `Disk.biggest`。
-- **任意项安全移除**：`Disk.can_remove`（有身份的文件夹或 ≥ 1 MB 文件，排除根、worktree、Trash）；`Bulk.move_folders` / `App.Drain` 统一走 `Disk.trash_job` + `FolderId` 核对。
-- **测试**：`vein_tests.blood` 扩到 38 项（类型映射、累计与扣减、浏览导航、文件移除边界、固定盘列表、视图切换等）。
+- **浏览模式**：`app.blood` 的 `browse`（默认 true）、三视图切换（`浏览` / `清理` / `树`）、`Msg.Browse`、`rebuild_big_files`（≥ 1 MB 的前 200 项）；`look.blood` 的 `browse_panel`（文件卡片、空间类型条、最大文件列表）；`Disk.files_in` / `Disk.type_bytes` / `Disk.biggest`（无此方法，最大文件由 `App.big_files` 维护）。
+- **任意项安全移除**：`Disk.can_remove`（有身份的文件夹或 ≥ 1 MB 文件，排除根、worktree、Trash）；`Bulk.move_folders` / `App.Drain` 统一走 `Disk.trash_job` + `FolderId` 核对。`Disk.is_protected` 独立于视图/筛选保护 worktree 与 Trash 子树；`Disk.remove` 清除整个子树并更新 owner items；`App.after_trash` 将已删子树内的焦点上移并清空选择。
+- **回收站安全**：`recycle_win.c` 使用 `FOF_ALLOWUNDO | FOF_WANTNUKEWARNING`，无法进入回收站时由系统提示而不是静默永久删除；`work_off` 对零身份 fail-closed。
+- **worktree 检查**：`worktrees.blood` 在 Windows 通过 PATH 调用 `git` / `gh`（不再硬编码 Program Files 路径）。
+- **测试**：`vein_tests.blood` 扩到 40 项（类型映射、累计与扣减、浏览导航、文件移除边界、子树清理与焦点上移、worktree/Trash 保护、视图切换等；固定盘列表没有单元测试）。
 
 ## 同步 Leech 上游
 
@@ -45,8 +47,8 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 1. 稀疏克隆上游：`git clone --depth 1 --filter=blob:none --sparse https://github.com/anomalyco/blood.git`，
    `git sparse-checkout set std pkg/ui pkg/abi pkg/verify`（`pkg/ui` 自带 `authority`、`doc`、`handoff`、`render_plan`、`tokens` 子包）。
 2. 覆盖 `third_party/blood/pkg/{abi,verify,ui}`，更新 `workspace.blood` 成员列表与 `third_party/blood/LICENSE`。
-3. 重新应用 Windows 材质补丁（仅 3 个文件；与上游 diff 约 180 行）：
-   - `pkg/ui/win/d3d12_win.c`：为材质着色器增加独立 PSO 管线（`material_pso[8]`、`MAT_VS_SRC`、`MAT_PS_PRELUDE`、`quad_pso_for`、`ui_gpu_register_material`、`compile_hlsl`）。`DrawCB`/`QuadInst` 维持与上游 ABI 一致。
+3. 重新应用 Windows 材质补丁（仅 3 个文件；按 `git diff` 实际行数为准）：
+   - `pkg/ui/win/d3d12_win.c`：为材质着色器增加独立 PSO 管线（`material_pso[8]`、`MAT_VS_SRC`、`MAT_PS_PRELUDE`、`quad_pso_for`、`ui_gpu_register_material`、`compile_hlsl`）；注册的源码在 D3D12 设备重建后自动重放，缺失 PSO 的材质 quad 会被跳过而不是回退到 quad 着色器。`DrawCB`/`QuadInst` 维持与上游 ABI 一致。
    - `pkg/ui/win/shell_win.c`：`blood_ui_register_material` 返回槽位号 `1..8`（失败返回 0），与上游 `liquid.blood` 的 `Skin.register` 契约一致。
    - `pkg/ui/win/ui_win.h`：声明 `ui_gpu_register_material`。
 4. `blood check` + `blood build`，用 `./vein.exe "$DIR" --render 0.2 0.33 10 5 flow`（stdout 应为帧数 × W×H×4 字节）验证着色器编译成功。

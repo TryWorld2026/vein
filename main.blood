@@ -138,7 +138,7 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let _ = results.try_send(.Checked { node, review })
             }
             .Trash { node, path, identity } => {
-                let verified = identity.ino == 0 || identity.device == 0 || same_folder(usual_path(path), identity)
+                let verified = identity.ino != 0 && identity.device != 0 && same_folder(usual_path(path), identity)
                 let code = if verified {
                     let wide = win_wide(path)
                     RecycleHost.recycle(wide.view_of())
@@ -148,14 +148,15 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
             }
             .Reveal { path } => {
                 let cmd = std.sys.command("C:\\Windows\\explorer.exe")
-                std.sys.arg(mut cmd, "/select,")
-                std.sys.arg(mut cmd, usual_path(path))
-                let _ = try { std.sys.Process.run_status(cmd)?; () } catch { std.sys.IoError { .. } => () }
+                std.sys.arg(mut cmd, "/select,\"${usual_path(path)}\"")
+                let ran = try { std.sys.Process.run_status(cmd)?; true } catch { std.sys.IoError { .. } => false }
+                if ran { let _ = results.try_send(.Opened) } else { let _ = results.try_send(.Failed { message: "explorer-failed" }) }
             }
             .OpenFolder { path } => {
                 let cmd = std.sys.command("C:\\Windows\\explorer.exe")
                 std.sys.arg(mut cmd, usual_path(path))
-                let _ = try { std.sys.Process.run_status(cmd)?; () } catch { std.sys.IoError { .. } => () }
+                let ran = try { std.sys.Process.run_status(cmd)?; true } catch { std.sys.IoError { .. } => false }
+                if ran { let _ = results.try_send(.Opened) } else { let _ = results.try_send(.Failed { message: "explorer-failed" }) }
             }
         }
         continue()
@@ -190,7 +191,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     if !sh.is_open() { return 2 }
     defer sh.close()
     let _ = sh.font(SERIF, SERIF_FILE, 2)
-    let _ = dress(sh)
+    app.dressed = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
     app.act(.Rescan)

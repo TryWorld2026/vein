@@ -15,7 +15,7 @@ priv const EBB: f32 = 0.95
 priv const REFRESH: f32 = 0.16
 
 pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
@@ -43,6 +43,7 @@ pub struct App {
     chinese: bool = true
     disk: Disk
     review: bool = false
+    dressed: bool = false
     flow: Flow = Flow {}
     bars: [Bar; 15] = [Bar {}; 15]
     /// The disk is still being read.
@@ -202,18 +203,34 @@ pub fn App.take(mut a: App, move done: Done) {
             let bytes = a.disk.bytes(node)
             a.disk.remove(node)
             a.note = tr(a, "${size_text(bytes)} 已在回收站。清空回收站即可释放空间。", "${size_text(bytes)} is in the Trash. Empty it to free the space.")
-            a.after_trash(node, bytes)
+            let removed: Vec<u32> = [node]
+            a.after_trash(removed, bytes)
         }
+        .Failed { message } => {
+            a.busy = false
+            a.note = if message == "explorer-failed" {
+                tr(a, "无法打开资源管理器窗口。", "Could not open File Explorer.")
+            } else { move message }
+        }
+        .Opened => { a.busy = false }
     }
 }
 
-fn App.after_trash(mut a: App, node: u32, bytes: u64) {
+fn App.after_trash(mut a: App, removed: Vec<u32>, bytes: u64) {
     a.drained += bytes
     if a.flow.open { a.review = true }
-    if a.picked is .Some(p) { if p == node { a.picked = .None } }
-    if a.focus == node {
-        // The folder being shown is gone: step up.
-        a.focus = a.disk.parent(node)
+    if a.picked is .Some(p) {
+        let touched = for n in removed.view_of() { if p == n || a.disk.under(p, n) { break true } } else { false }
+        if touched { a.picked = .None }
+    }
+    let up = a.focus
+    if a.focus != 0 {
+        for n in removed.view_of() { if a.disk.under(a.focus, n) { up = a.disk.parent(n) } }
+    }
+    if a.focus != 0 && up != a.focus {
+        // The folder being shown, or one above it, is gone: step up.
+        a.focus = up
+        a.armed = false
         a.past.clear()
         a.cells.clear()
         a.zoom = 1.0
@@ -301,6 +318,7 @@ fn App.target(a: App, x: f32, y: f32) -> Option<u64> {
 }
 
 fn App.filter_changed(mut a: App) {
+    a.armed = false
     a.picked = .None
     a.hover = .None
     a.note = ""
@@ -313,6 +331,12 @@ fn App.filter_changed(mut a: App) {
 
 pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
+    if a.busy {
+        match msg {
+            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk => {}
+            _ => return,
+        }
+    }
     if !a.bulk.nodes.is_empty() {
         match msg {
             .Up => {
@@ -532,18 +556,26 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.busy = true
             a.jobs.push(a.disk.trash_job(a.focus))
         }
-        .OpenFolder | .CopyPath => {
+        .CopyPath => {
             if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
             let node = a.picked ?? a.focus
             a.armed = false
             let path = if node == 0 { a.disk.root.clone() } else { a.disk.path(node) }
-            if msg is .CopyPath { a.copy_path = .Some(move path) }
-            else if a.disk.is_dir(node) { a.jobs.push(.OpenFolder { path: move path }) }
+            a.copy_path = .Some(move path)
         }
         .Reveal => {
             let .Some(node) = a.picked else { return }
+            a.busy = true
             a.armed = false
             a.jobs.push(.Reveal { path: a.disk.path(node) })
+        }
+        .OpenFolder => {
+            if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
+            let node = a.picked ?? a.focus
+            if !a.disk.is_dir(node) { return }
+            a.busy = true
+            a.armed = false
+            a.jobs.push(.OpenFolder { path: if node == 0 { a.disk.root.clone() } else { a.disk.path(node) } })
         }
         .Rescan => {
             if a.busy { return }
@@ -570,6 +602,9 @@ fn App.begin_scan(mut a: App, root: str) {
     a.focus = 0
     a.armed = false
     a.note = ""
+    a.shown = 0.0
+    a.drained = 0
+    a.stale = 0.0
     a.ebb = 0.0
     a.hover = .None
     a.mouse = .None
