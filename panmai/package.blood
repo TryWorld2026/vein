@@ -1,0 +1,14 @@
+/// 盘脉 · Vein — Windows disk map and cleanup tool (Blood + pkg/ui).
+/// Ported from Leech (https://github.com/cyriltovena/leech, MIT).
+Package {
+    name: "vein"
+    entry: "vein.main"
+    ffi: Ffi {
+        symbols: ["blood_ui_live_relayout_cb", "blood_ui_register_material", "blood_vein_recycle", "CreateFileW", "GetFileInformationByHandleEx", "CloseHandle", "GetLastError", "GetSystemMetrics", "GetDpiForSystem", "GetDiskFreeSpaceExW"]
+        windows: Link { c_sources: ["recycle_win.c"], libs: ["shell32", "ole32"] }
+    }
+    deps: [
+        Dep { name: "ui", source: .Path { path: "third_party/blood/pkg/ui" }, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Path { path: "third_party/blood/pkg/ui/tokens" } }
+    ]
+}

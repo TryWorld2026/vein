@@ -1,0 +1,10 @@
+/// `verify`: model checking, linearizability, conformance, and simulation testing; `tests` holds its tests.
+Package {
+    name: "verify"
+    caps: []
+    test_caps: [.Clock, .Env, .Scheduler, .Stdio]
+    batches: [
+        Batch { name: "verify", marks: [.Leaf], include: ["third_party/blood/pkg/verify/*.blood"], exclude: ["third_party/blood/pkg/verify/verify_walks.blood", "third_party/blood/pkg/verify/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["third_party/blood/pkg/verify/*.blood"] }
+    ]
+}

@@ -1,0 +1,507 @@
+/// Ported Leech tests, adapted to Windows paths and tools.
+namespace vein
+
+priv fn test_now() -> u32 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000_000).to_u32() }
+
+test "a build folder counts only next to the file that can rebuild it" {
+    assert classify("node_modules", "app", "work", 0, PACKAGE, true) == Option.Some(Kind.Node)
+    assert classify("node_modules", "app", "work", 0, 0, true) is .None
+    assert classify("target", "app", "work", 0, CARGO, true) == Option.Some(Kind.Rust)
+    assert classify("target", "app", "work", 0, MAVEN, true) == Option.Some(Kind.Java)
+    assert classify("target", "photos", "work", 0, 0, true) is .None
+    assert classify("build", "app", "work", 0, PUBSPEC, true) == Option.Some(Kind.Flutter)
+    assert classify("build", "app", "work", 0, GRADLE, true) == Option.Some(Kind.Java)
+    assert classify("build", "app", "work", 0, PACKAGE, true) is .None
+    assert classify("out", "app", "work", CMAKE_CACHE, 0, true) == Option.Some(Kind.Cpp)
+    assert classify("app", "work", "me", CMAKE_CACHE | GIT, 0, true) is .None
+}
+
+test "a node_modules that belongs to an installed program is left alone" {
+    assert classify("node_modules", "some.extension-1.2.0", "extensions", 0, PACKAGE, false) is .None
+    assert !holds_projects("Slack.app", 0, true)
+    assert !holds_projects(".vscode", 0, true)
+    assert !holds_projects("node_modules", 0, true)
+    assert holds_projects("agent-1", GIT, false)
+}
+
+test "download caches are found by where they are" {
+    assert classify("mod", "pkg", "go", 0, 0, false) == Option.Some(Kind.Go)
+    assert classify("go-build", "Caches", "Library", 0, 0, false) == Option.Some(Kind.Go)
+    assert classify("Homebrew", "Caches", "Library", 0, 0, false) == Option.Some(Kind.Packages)
+    assert classify("huggingface", ".cache", "me", 0, 0, false) == Option.Some(Kind.Models)
+    assert classify("Caches", "Library", "me", 0, 0, false) is .None
+    assert classify(".Trash", "me", "Users", 0, 0, false) == Option.Some(Kind.Trash)
+}
+
+test "a cache is called after the app that owns it" {
+    let d = Disk.new("/x", 0)
+    for i in 0..3u32 {
+        let b = Batch.new()
+        b.add_kid(i + 1, std.bytes.of_str(["Cursor", "Cache", "Cache_Data"][i.to_u64()]).view_of(), true, 0, 0)
+        b.listed.push(Listed { id: i, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+        d.merge(move b)
+    }
+    assert title(d, Item { node: 3, kind: .Caches }) == "Cursor"
+}
+
+test "every kind has its own place in the sums" {
+    assert KINDS.len == KIND_COUNT
+    for i in 0..KINDS.len { assert KINDS[i].ix() == i }
+}
+
+test "squarify fills the area and gives each size its share" (seed: u64, mut random: std.Tape) {
+    let sizes: Vec<f64> = []
+    let total: f64 = 0.0
+    for _ in 0..(1 + random.pick(40)) { sizes.push((1 + random.pick(1000)).to_f64()) }
+    sizes.sort_by { (a: f64, b: f64) -> Ordering => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+    for s in sizes { total += s }
+    let area = ui.Rect.new(10.0, 20.0, 900.0, 600.0)
+    let rects = squarify(sizes.view_of(), area)
+    assert rects.len() == sizes.len()
+    for i in 0..rects.len() {
+        let r = rects[i]
+        let want = sizes[i] / total * 540000.0
+        assert ((r.w * r.h).to_f64() - want).abs() < want * 0.01 + 1.0
+        assert r.x > 9.9 && r.y > 19.9 && r.x + r.w < 910.1 && r.y + r.h < 620.1
+    }
+}
+
+/// A batch with one folder, one subfolder when `kid` is not `NONE`, and `loose` bytes of small files.
+priv fn one(id: u32, kid: u32, loose: u64) -> Batch {
+    let b = Batch.new()
+    if kid != NONE { b.add_kid(kid, std.bytes.of_str("f$kid").view_of(), true, 0, 0) }
+    b.listed.push(Listed { id, loose, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: b.kids.len().to_u32(), links_at: 0 })
+    b
+}
+
+test "folders that arrive before their parent wait for it" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(2, NONE, 7))
+    d.merge(one(1, 2, 10))
+    assert d.bytes(0) == 0 && d.late.len() == 2
+    d.merge(one(0, 1, 100))
+    assert d.late.is_empty() && d.files == 3
+    assert d.bytes(0) == 117 && d.bytes(1) == 17 && d.bytes(2) == 7
+    assert d.path(2) == "/x/f1/f2"
+}
+
+test "a file that shares its blocks counts once" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    let b = one(1, NONE, 5)
+    b.links = [Link { shared: 9, id: 1, bytes: 1000 }, Link { shared: 9, id: 1, bytes: 1000 }]
+    b.listed[0].links_end = 2
+    d.merge(move b)
+    assert d.bytes(0) == 1005
+}
+
+test "Windows paths name and join nodes" {
+    let d = Disk.new("C:\\", 0)
+    d.merge(one(0, 1, 0))
+    assert d.path(0) == "C:\\"
+    assert d.path(1) == "C:\\f1"
+    assert d.below(1) == "/f1"
+    assert d.name(0) == "C:"
+}
+
+priv const FILE: u64 = 2_000_000
+
+/// A file that is large enough for a node of its own.
+priv fn put(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+    std.sys.Fs.write(path, Vec.filled<u8>(FILE, 7))?
+}
+
+priv fn read_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, std.sys.Clock, std.sys.Fs, WinScanSys } {
+    let d = Disk.new(root, test_now())
+    d.nodes[0].role = PROJECT
+    let scan = Scan.new()
+    defer (move scan).close()
+    scope {
+        let reader = fork { scan.run(root) }
+        while scan.next() is .Some(b) { d.merge(move b) }
+        reader.join_ok()
+    }
+    d.finish()
+    d
+}
+
+priv fn run_tool(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    try {
+        let out = std.sys.Process.run_status(cmd)?
+        if out.status is .Code { code: 0 } { "" } else if out.stderr != "" { out.stderr.trim() } else { "$program failed" }
+    } catch { std.sys.IoError { .. } => "$program did not start" }
+}
+
+test "a real folder: totals, nesting, orphans and removal" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for path in ["app/src/main.ts", "app/node_modules/a/index.js", "app/node_modules/a/node_modules/b/index.js", "gone/node_modules/c/index.js", "photos/target/one.jpg"] {
+            put(std.path.join(root, path))?
+        }
+        for path in ["app/package.json", "app/node_modules/a/package.json", "gone/node_modules/c/package.json"] {
+            std.sys.Fs.write(std.path.join(root, path), [123, 125])?
+        }
+        std.sys.Fs.make_dir_all(std.path.join(root, "gone/node_modules/c/node_modules/d"))?
+        let d = read_disk(root)
+        assert d.files == 8 && d.denied == 0
+        let all = d.bytes(0)
+        assert all >= 5 * FILE && all < 5 * FILE + 1000
+        assert d.items.len() == 1
+        let it = d.items[0]
+        let bytes = d.bytes(it.node)
+        assert d.name(it.node) == "node_modules" && title(d, it) == "app"
+        assert bytes >= 2 * FILE && d.bloat(0) == bytes && d.sums[Kind.Node.ix()].count == 1
+        assert it.age_days(d.now) == 0
+        d.measure(Filters { age: 1 }, 0)
+        assert d.bloat(0) == 0
+        d.measure(Filters { categories: Kind.Rust.bit() }, 0)
+        assert d.bloat(0) == 0 && d.sums[Kind.Node.ix()].bytes == bytes
+        d.remove(it.node)
+        d.measure(Filters {}, 0)
+        assert d.bytes(0) == all - bytes && d.bloat(0) == 0 && d.sums[Kind.Node.ix()].count == 0
+    }
+}
+
+test "the age filter keeps what nobody used for a while" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for path in ["old/package.json", "old/node_modules/a/index.js", "new/package.json", "new/node_modules/a/index.js"] { put(std.path.join(root, path))? }
+        let old = std.time.Timestamp { ns: 1_704_067_200 * 1_000_000_000 }
+        for path in ["old/package.json", "old/node_modules/a/index.js"] {
+            std.sys.Fs.set_times(std.path.join(root, path), std.sys.FileTime.At { value: old }, std.sys.FileTime.At { value: old })?
+        }
+        let d = read_disk(root)
+        let both = d.bloat(0)
+        assert d.items.len() == 2 && both >= 2 * FILE
+        d.measure(Filters { age: 4 }, 0)
+        assert d.bloat(0) > 0 && d.bloat(0) < both && d.sums[Kind.Node.ix()].count == 1
+        for it in d.items { assert (d.bloat(it.node) > 0) == (title(d, it) == "old") }
+    }
+}
+
+test "sizes and ages read well" {
+    assert size_text(999) == "1 KB" && size_text(5_000_000) == "5 MB"
+    assert size_text(18_440_000_000) == "18.4 GB" && size_text(1_050_000_000_000) == "1.05 TB"
+    assert count_text(1_790_063) == "1,790,063" && count_text(12) == "12"
+    assert age_text(0) == "today" && age_text(120) == "4 months ago" && age_text(800) == "2 years ago"
+}
+
+/// An app with one picked item of `kind`.
+priv fn with_item(kind: Kind) -> App {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, NONE, 5_000_000))
+    d.nodes[1].role = BLOAT
+    d.items.push(Item { node: 1, kind })
+    d.owner.insert(1, 0)
+    d.measure(Filters {}, 0)
+    App { place: "/x", disk: move d, picked: .Some(1) }
+}
+
+test "one press on Drain only arms it" {
+    let a = with_item(.Node)
+    a.act(.Drain)
+    assert a.armed && a.jobs.is_empty()
+    a.act(.Drain)
+    assert !a.armed && a.busy && a.jobs.len() == 1
+    a.act(.Drain)
+    assert a.jobs.len() == 1
+}
+
+test "a drained vessel runs out before the map closes the gap" {
+    let a = with_item(.Node)
+    a.resize(1000.0, 700.0)
+    assert a.cells.len() == 1 && a.found() == 5_000_000
+    a.take(.Trashed { node: 1, problem: "" })
+    assert a.found() == 0 && a.cells.len() == 1 && a.cells[0].goal == 0.0
+    for _ in 0..80u64 { let _ = a.advance(1.0 / 60.0) }
+    assert a.cells.is_empty()
+}
+
+test "Drain does nothing during a scan or for the Trash itself" {
+    let a = with_item(.Node)
+    a.reading = true
+    a.act(.Drain)
+    assert !a.armed
+    let b = with_item(.Trash)
+    b.act(.Drain)
+    assert !b.armed
+}
+
+test "the confirmation cannot follow a filter, a view change or a new selection" {
+    let a = with_item(.Node)
+    a.act(.Drain)
+    a.act(.Category(.Rust))
+    a.act(.Drain)
+    assert a.picked.is_none() && !a.armed && a.jobs.is_empty()
+    a.act(.Category(.Rust))
+    a.act(.Pick(1))
+    a.act(.Drain)
+    a.act(.Layout(true))
+    assert !a.armed && a.picked.is_none()
+    a.act(.Pick(1))
+    a.act(.Drain)
+    a.act(.Pick(1))
+    assert !a.armed && a.jobs.is_empty()
+    a.act(.Drain)
+    a.act(.Age(1))
+    assert !a.armed && a.picked.is_none() && a.results.is_empty()
+}
+
+test "the map follows the drawn cell while its position changes" {
+    let a = with_item(.Node)
+    a.resize(1000.0, 700.0)
+    a.cells[0].at = ui.Rect.new(0.0, 0.0, 100.0, 100.0)
+    assert hit(a.cells, 300.0, 300.0).is_none()
+    assert hit(a.cells, 25.0, 25.0) == Option.Some(0)
+}
+
+priv fn test_action(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    a.act(msg)
+    move cmds
+}
+
+test "the search field edits and clears the map" {
+    let a = with_item(.Node)
+    a.resize(900.0, 640.0)
+    let w = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut a, .Down { x: 90.0, y: 62.0 }, draw, test_action)
+    w.input_with(mut a, .Up { x: 90.0, y: 62.0 }, draw, test_action)
+    w.input_with(mut a, .Commit { text: "NODE" }, draw, test_action)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert a.filters.query == "NODE" && a.results.len() == 1 && a.matches_only
+    w.input_with(mut a, .Commit { text: "xyz" }, draw, test_action)
+    assert a.results.is_empty() && a.cells.is_empty()
+    a.act(.ResetFilters)
+    assert a.filters.query == "" && !a.matches_only && a.cells.len() == 1
+}
+
+priv fn project_folders() -> App {
+    let d = Disk.new("/x", 400 * 86400)
+    d.merge(one(0, 1, 200_000_000))
+    let b = Batch.new()
+    for i in 2..7u32 { b.add_kid(i, std.bytes.of_str("project$i").view_of(), true, (i - 1).to_u64() * 5_000_000, i * 60 * 86400) }
+    b.listed.push(Listed { id: 1, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 5, links_at: 0 })
+    d.merge(move b)
+    for i in 2..7u32 {
+        d.nodes[i.to_u64()].role = BLOAT
+        d.items.push(Item { node: i, kind: if i == 6 { .Python } else if i == 4 { .Rust } else { .Node } })
+    }
+    let a = App { place: "/x", disk: move d }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    move a
+}
+
+test "size age path category paging and navigation use the same matches" {
+    let a = project_folders()
+    assert a.results.len() == 5 && a.disk.items[a.results[0].to_u64()].node == 6
+    a.act(.Page(true))
+    assert a.page == 1
+    a.act(.Sort)
+    assert a.page == 0 && a.disk.items[a.results[0].to_u64()].node == 2
+    a.act(.Size(1))
+    a.act(.Age(2))
+    a.act(.Category(.Node))
+    assert a.results.len() == 2 && a.found() == 30_000_000
+    a.act(.Category(.Rust))
+    assert a.results.len() == 3 && a.found() == 45_000_000
+    a.act(.Search("F1/Project4 Rust"))
+    assert a.results.len() == 1 && a.found() == 15_000_000
+    for c in a.cells { assert c.node == 1 || c.node == 4 }
+    a.act(.Layout(false))
+    assert a.disk.bytes(0) == 275_000_000 && a.found() == 15_000_000
+    a.act(.Pick(4))
+    a.act(.Locate)
+    assert a.focus == 1 && a.picked == Option.Some(4)
+    a.act(.Up)
+    a.act(.Up)
+    assert a.focus == 0 && a.picked.is_none()
+}
+
+test "worktrees and their caches are separate scopes, Git checks are read only" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veingit")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let main = std.path.join(root, "main")
+        let path = std.path.join(root, "side project")
+        assert run_tool("git", ["init", "-q", main.clone()]) == ""
+        assert run_tool("git", ["-C", main.clone(), "-c", "user.name=Test", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "base", "--allow-empty"]) == ""
+        assert run_tool("git", ["-C", main.clone(), "worktree", "add", "-qb", "side", path.clone()]) == ""
+        let clean = review_tree(path, false)
+        assert clean.branch == "side" && clean.local == "Clean" && clean.pr == "PR not checked"
+        assert run_tool("git", ["-C", main.clone(), "worktree", "lock", path.clone()]) == ""
+        assert review_tree(path, false).verdict == "Keep · locked worktree"
+        assert run_tool("git", ["-C", main.clone(), "worktree", "unlock", path.clone()]) == ""
+        assert run_tool("git", ["-C", path.clone(), "remote", "add", "origin", main.clone()]) == ""
+        assert run_tool("git", ["-C", path.clone(), "update-ref", "refs/remotes/origin/side", "HEAD"]) == ""
+        assert run_tool("git", ["-C", path.clone(), "branch", "-u", "origin/side"]) == ""
+        assert review_tree(path, false).remote == "On upstream · cached"
+        assert run_tool("git", ["-C", path.clone(), "-c", "user.name=Test", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "ahead", "--allow-empty"]) == ""
+        let ahead = review_tree(path, false)
+        assert ahead.remote == "1 ahead of upstream · cached" && ahead.verdict == "Keep · commits ahead"
+        put(std.path.join(path, "package.json"))?
+        put(std.path.join(path, "node_modules/main.js"))?
+        let a = App { place: root.clone(), disk: read_disk(root) }
+        a.resize(900.0, 640.0)
+        a.act(.ResetFilters)
+        assert a.disk.trees.len() == 1 && a.results.len() == 1
+        let cache = a.found()
+        a.act(.Trees(true))
+        assert a.results.len() == 1 && a.found() > cache && a.found() == a.disk.bytes(a.disk.trees[0])
+        a.act(.Pick(a.disk.trees[0]))
+        a.act(.Drain)
+        assert !a.armed && a.jobs.is_empty()
+        a.act(.CheckTree(false))
+        assert a.jobs.len() == 1 && a.busy
+        let review = review_tree(path, false)
+        assert review.local.contains("changes")
+        a.take(.Checked { node: a.disk.trees[0], review: move review })
+        assert !a.busy
+        a.act(.Trees(false))
+        assert a.found() == cache && a.picked.is_none()
+    }
+}
+
+test "GitHub matches the exact commit and refuses other hosts" {
+    assert github_slug("git@github.com:org/repo.git") == Option.Some("org/repo")
+    assert github_slug("https://github.com/../repo").is_none()
+    assert github_slug("https://other.invalid/org/repo").is_none()
+    assert pr_status("abc\tmerged\t12", "def") == "No exact PR head"
+    assert pr_status("abc\tmerged\t12", "abc") == "Merged PR #12"
+    assert pr_status("abc\tmerged\t12\nabc\topen\t13", "abc") == "Open PR #13"
+}
+
+test "a cache cannot hide a worktree inside a cleanup action" {
+    let d = Disk.new("/x", 1)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, 2, 1_000_000))
+    d.nodes[1].role = BLOAT
+    d.items.push(Item { node: 1, kind: .Caches })
+    let b = one(2, NONE, 2_000_000)
+    b.listed[0].marks = GIT | LINKED
+    d.merge(move b)
+    d.finish()
+    assert d.bloat(0) == 0 && d.item_at(1).is_none()
+    d.measure(Filters { trees: true }, 0)
+    assert d.bloat(0) == 2_000_000 && d.item_at(2).is_some()
+}
+
+test "the pointer stirs the liquid under it without a click and the waves settle" {
+    let a = with_item(.Node)
+    a.picked = .None
+    a.resize(1000.0, 700.0)
+    for _ in 0..180u64 { let _ = a.advance(1.0 / 60.0) }
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    scene.input_with(mut a, .Move { x: 120.0, y: 145.0 }, draw, test_action)
+    assert a.cells[0].stir > 0.0 && a.cells[0].contact < 0.25
+    scene.input_with(mut a, .Move { x: 550.0, y: 145.0 }, draw, test_action)
+    assert a.cells[0].contact > 0.75
+    let _ = a.advance(1.0 / 60.0)
+    assert a.cells[0].wave[1].abs() > 0.0
+    assert a.picked.is_none() && a.jobs.is_empty()
+    a.act(.Leave)
+    for _ in 0..1500u64 { let _ = a.advance(1.0 / 60.0) }
+    assert a.cells[0].stir == 0.0 && !a.advance(1.0 / 60.0)
+}
+
+test "the cutaway projects and picks the same folder and folds back" {
+    let a = App { disk: Disk.new("/x", 0), place: "/x" }
+    a.disk.merge(one(0, 1, 0))
+    a.disk.merge(one(1, 2, 9000000))
+    a.disk.merge(one(2, NONE, 15000000))
+    a.resize(1280.0, 800.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.ThreeD(true))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.layers.len() == 2
+    let m = a.plane(1)
+    let (x, y) = m.point(a.flow.layers[1].anchor, a.map_rect())
+    assert a.flow_hit(x, y, false) == Option.Some(2u32)
+    a.act(.ThreeD(false))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.spread == 0.0 && a.flow.layers.is_empty()
+}
+
+test "the file trace respects cleanup filters and never arms a deletion" {
+    let a = with_item(.Node)
+    let b = Batch.new()
+    b.add_kid(2, std.bytes.of_str("a.bin").view_of(), false, 4_000_000, 0)
+    b.add_kid(3, std.bytes.of_str("b.bin").view_of(), false, 9_000_000, 0)
+    b.listed.push(Listed { id: 1, loose: 0, files: 2, newest: 0, marks: 0, kids_at: 0, kids_end: 2, links_at: 0 })
+    a.disk.merge(move b)
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.armed = true
+    a.act(.ThreeD(true))
+    assert !a.armed && a.flow.files.len() == 2 && a.flow.pinned == 3
+    a.act(.Trace(2))
+    assert a.flow.pinned == 2
+    a.act(.Category(.Rust))
+    assert a.flow.files.is_empty() && a.flow.pinned == NONE
+    a.act(.ResetFilters)
+    a.act(.Large)
+    assert a.flow.files.is_empty()
+    a.act(.Large)
+    a.act(.Pause)
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.clock == 0.0 && a.flow.spread == 1.0
+    a.act(.Press { x: 200.0, y: 200.0 })
+    a.act(.Hover { x: 35.0, y: 200.0 })
+    a.act(.Release { x: 35.0, y: 200.0 })
+    assert a.flow.turn < 0.0 && a.picked.is_none()
+    a.act(.Replay)
+    for _ in 0..110u64 { let _ = a.advance(0.02) }
+    assert a.flow.open && !a.flow.paused && a.flow.spread == 1.0
+    a.act(.Rescan)
+    assert a.flow.open && a.flow.layers.is_empty() && a.flow.pinned == NONE
+    assert a.jobs.len() == 1 && a.jobs[0] is .Scan
+}
+
+test "category fill follows relative size even when rows change order" {
+    let a = App { place: "/x", disk: Disk.new("/x", 0) }
+    a.flow.enabled = true
+    let node = Kind.Node.ix()
+    let rust = Kind.Rust.ix()
+    a.disk.sums[node] = Sum { count: 1, bytes: 400 }
+    a.disk.sums[rust] = Sum { count: 1, bytes: 100 }
+    assert a.advance(0.016)
+    assert a.bars[node].share > 0.0 && a.bars[node].share < 1.0
+    for _ in 0..180u64 { let _ = a.advance(0.016) }
+    assert a.bars[node].share == 1.0 && a.bars[rust].share == 0.25
+    a.disk.sums[rust].bytes = 800
+    assert a.advance(0.016)
+    assert a.bars[node].share < 1.0 && a.bars[node].share > 0.5
+    assert a.bars[rust].share > 0.25 && a.bars[rust].share < 1.0
+    for _ in 0..180u64 { let _ = a.advance(0.016) }
+    assert a.bars[node].share == 0.5 && a.bars[rust].share == 1.0
+    assert !a.advance(0.016)
+    a.act(.Rescan)
+    assert a.bars[node].share == 0.0 && a.bars[rust].share == 0.0
+}
+
+test "Windows uses the selected drive, normalizes separators and skips links and cloud recalls" {
+    assert windows_root("D:\\Data\\demo\\..\\sample", "C:\\Users\\me") == "D:/Data/sample"
+    assert windows_root("build output", "C:\\Projects") == "C:/Projects/build output"
+    assert windows_root("D:\\", "C:\\Users\\me") == "D:/"
+    assert win_skip(0x410) && win_skip(0x1000) && win_skip(0x0040_0000) && win_skip(0x0004_0000)
+    assert !win_skip(0x10) && !win_skip(0x80)
+    assert win_time(0x019D_B1DE, 0xD53E_8000) == 0
+    assert win_time(0x019D_B1DE, 0xD5D7_1680) == 1
+    assert classify("packages", ".nuget", "me", 0, 0, false) == Option.Some(Kind.Packages)
+    assert classify("go-build", "Local", "AppData", 0, 0, false) == Option.Some(Kind.Go)
+}

@@ -1,0 +1,9 @@
+/// A committed UTF-8 document shared by independent editor sessions.
+Package {
+    name: "ui.doc"
+    caps: []
+    batches: [
+        Batch { name: "ui.doc", include: ["third_party/blood/pkg/ui/doc/*.blood"], exclude: ["third_party/blood/pkg/ui/doc/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["third_party/blood/pkg/ui/doc/*_tests.blood"] }
+    ]
+}

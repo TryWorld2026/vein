@@ -1,0 +1,25 @@
+/// Windows path, time and attribute helpers shared by the window and the scanner.
+namespace vein
+
+/// Resolves `path` against `cwd` as Windows does and keeps forward slashes, so roots like `C:/`
+/// and `D:/` stay uniform with the rest of the model.
+pub fn windows_root(path: str, cwd: str) -> str {
+    let full = std.path.join_in(.Windows, cwd, path)
+    std.text.replace(std.path.normalize_in(.Windows, full), "\\", "/")
+}
+
+/// The UTF-16, NUL-terminated spelling of a path for Win32 wide calls.
+pub fn win_wide(path: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(std.text.replace(path, "/", "\\"))
+    units.push(0)
+    move units
+}
+
+/// File time (100 ns ticks since 1601) to Unix seconds, clamped to 32 bits.
+pub fn win_time(high: u32, low: u32) -> u32 {
+    let ticks = (high.to_u64() << 32) | low.to_u64()
+    std.num.min((ticks / 10_000_000).saturating_sub(11_644_473_600), 0xFFFF_FFFF).to_u32()
+}
+
+/// Reparse points, offline items and cloud placeholders that require a recall stay out of the scan.
+pub fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
