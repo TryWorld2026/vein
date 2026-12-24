@@ -889,8 +889,7 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
             let large = c.node != REST && !a.disk.is_dir(c.node) && c.bytes >= 1_000_000_000
             let flags: u32 = (c.top % 32) * 16 + (if active { 1 } else { 0 }) + (if a.hover == Option.Some(c.node) { 2 } else { 0 }) + (if large { 4 } else { 0 })
             let mark = flow_mark(bounds, time, w, h, flags.to_f32(), m.skew, m.slope, thickness)
-            mark.fill.a = mark.fill.a * strength
-            mark.border_color.a = mark.border_color.a * strength
+            mark.radius = strength
             let _ = v.paint_rect(mark)
         }
     }
