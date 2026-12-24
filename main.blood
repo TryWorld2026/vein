@@ -11,6 +11,11 @@ extern service DriveHost {
     fn fixed_drives(@ptr out: [u16], cap: u32) -> i32 = "blood_vein_fixed_drives";
 }
 
+@target(os: "windows")
+extern service BrandHost {
+    fn brand() -> i32 = "blood_vein_brand_window";
+}
+
 /// Every fixed local drive, as roots like "C:/".
 fn fixed_drives() -> Vec<str> needs { DriveHost } {
     let drives: Vec<str> = []
@@ -54,7 +59,7 @@ fn initial_size() -> (f32, f32) needs { WinScreenSys } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, MaterialHost, std.tasks.Tasks = std.tasks.PoolTasks, Volume, WinScanSys, WinScreenSys, RecycleHost, DriveHost } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, ui.WindowHost, MaterialHost, BrandHost, std.tasks.Tasks = std.tasks.PoolTasks, Volume, WinScanSys, WinScreenSys, RecycleHost, DriveHost } {
         let args = std.os.args()
         let home = std.text.replace(std.sys.Env.var("USERPROFILE") ?? "C:/", "\\", "/")
         let raw = if args.is_empty() { home.clone() } else { args[0].clone() }
@@ -181,11 +186,12 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys, WinScreenSys, Volume, std.sys.Clock } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, BrandHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys, WinScreenSys, Volume, std.sys.Clock } {
     let (w, h) = initial_size()
     let sh = ui.Window.open(w, h, "盘脉 Vein", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
     defer sh.close()
+    let _ = BrandHost.brand()
     let _ = sh.font(SERIF, SERIF_FILE, 2)
     app.dressed = dress(sh)
     app.flow.enabled = dress_flow(sh)

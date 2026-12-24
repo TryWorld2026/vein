@@ -4,8 +4,8 @@ Package {
     name: "vein"
     entry: "vein.main"
     ffi: Ffi {
-        symbols: ["blood_ui_live_relayout_cb", "blood_ui_register_material", "blood_vein_recycle", "blood_vein_fixed_drives", "CreateFileW", "GetFileInformationByHandleEx", "CloseHandle", "GetLastError", "GetSystemMetrics", "GetDpiForSystem", "GetDiskFreeSpaceExW"]
-        windows: Link { c_sources: ["recycle_win.c"], libs: ["shell32", "ole32"] }
+        symbols: ["blood_ui_live_relayout_cb", "blood_ui_register_material", "blood_vein_recycle", "blood_vein_fixed_drives", "blood_vein_brand_window", "CreateFileW", "GetFileInformationByHandleEx", "CloseHandle", "GetLastError", "GetSystemMetrics", "GetDpiForSystem", "GetDiskFreeSpaceExW"]
+        windows: Link { c_sources: ["recycle_win.c", "window_win.c"], libs: ["shell32", "ole32", "user32", "dwmapi"] }
     }
     deps: [
         Dep { name: "ui", source: .Path { path: "third_party/blood/pkg/ui" }, allow_ffi: true }
