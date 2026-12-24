@@ -380,10 +380,6 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
                 v.stack("drop", ui.Box { w: .Fixed(drop), h: .Fixed(drop * 1.145) }) { mut v =>
                     let share = std.num.clamp(a.shown / std.num.max(1.0, d.bytes(a.focus).to_f64()), 0.0, 1.0)
                     let _ = v.paint_rect(flow_mark(ui.Rect.new(0.0, 0.0, drop, drop * 1.145), if a.flow.open { a.flow.clock } else { a.time }, share.to_f32(), 0.0, -2.0, 0.0, 0.0, 0.0))
-                    if share > 0.0 {
-                        let fillh = std.num.max((drop * 1.145 - 12.0) * share.to_f32(), 4.0)
-                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(6.0, drop * 1.145 - 6.0 - fillh, drop - 12.0, fillh), material: 0u32, radius: 5.0, fill: ui.Color.from_rgb(0xb81128, 0.9), border_color: ui.Color.clear() })
-                    }
                 }
             }
         }
