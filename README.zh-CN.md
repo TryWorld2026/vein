@@ -24,10 +24,10 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.1.8.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.1.9.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.1.8 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+当前 v0.1.9 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
 ## 代码签名与校验
 
@@ -88,13 +88,13 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.8 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.9 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
 
 单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.8
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.9
 ```
 
 推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。
