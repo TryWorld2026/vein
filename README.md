@@ -1,83 +1,83 @@
-# 盘脉 · Vein
+# Vein (盘脉)
+
+**English** | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/TryWorld2026/vein)](https://github.com/TryWorld2026/vein/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#环境要求)
+[![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#requirements)
 
-**Vein (盘脉)** is a native Windows disk-space visualizer and cleanup tool written in [Blood](https://github.com/anomalyco/blood) and ported from [Leech](https://github.com/cyriltovena/leech). It scans with Win32 APIs, renders a treemap and 3D flow view with Direct3D 12, and moves selected items to the Recycle Bin after folder-identity verification. Documentation is primarily in Chinese; the UI can be switched to English with the top-bar `EN` toggle or `VEIN_LANG=en`.
+**Vein (盘脉)** is a native Windows disk-space visualizer and cleanup tool written in [Blood](https://github.com/anomalyco/blood) and ported from [Leech](https://github.com/cyriltovena/leech). It scans with Win32 APIs, renders a treemap and 3D flow view with Direct3D 12, and moves selected items to the Recycle Bin after folder-identity verification. Documentation is available in English and [Chinese](README.zh-CN.md). The UI defaults to Chinese and can be switched to English with the top-bar `EN / 中` toggle or `VEIN_LANG=en`.
 
-Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为基准实现，使用 [Blood](https://github.com/anomalyco/blood) 编写。
+- Repository: <https://github.com/TryWorld2026/vein>
+- UI language: Chinese by default, switchable to English
+- Platform: Windows 10/11 x64
+- Upstream baseline: Leech `main` @ `0ce413d1` (Windows-related fixes synced); Blood toolchain `0.0.23` + vendored `pkg/ui` (`5103af7e`, Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA)
 
-- 仓库：<https://github.com/TryWorld2026/vein>
-- 界面以中文为主，可切换英文（顶栏 `EN / 中`，或启动时设 `VEIN_LANG=en`）
-- 目标平台：Windows 10/11 x64
-- 上游基线：Leech `main` @ `0ce413d1`（Windows 相关修复已同步），Blood 工具链 `0.0.23` + vendored `pkg/ui`（`5103af7e`，Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
+## Download
 
-## 下载
+Windows 10/11 x64 installers and executables are published on [Releases](https://github.com/TryWorld2026/vein/releases/latest):
 
-Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/TryWorld2026/vein/releases/latest)：
+- **Installer (recommended)**: download `Vein-Setup-<version>.exe`. The setup wizard creates a Start Menu shortcut and includes an uninstaller.
+- **Portable**: download `vein.exe` and run it directly.
 
-- **安装版（推荐）**：下载 `Vein-Setup-<版本>.exe`，运行安装向导，自动创建开始菜单快捷方式并附带卸载程序
-- **便携版**：下载 `vein.exe` 后直接运行
-
-每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
+Every release includes `SHA256SUMS.txt` for verifying SHA-256 checksums:
 
 ```powershell
 (Get-FileHash .\Vein-Setup-0.1.8.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.1.8 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+Current v0.1.8 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
 
-## 代码签名与校验
+## Code signing and verification
 
-Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation 的免费签名申请未通过，因此不宣称由 SignPath 或任何受信任发布者签名。所有 Release 由 GitHub Actions 从本仓库提交构建，请使用附带的 `SHA256SUMS.txt` 校验下载文件。
+Vein releases currently have no Authenticode code signing. The SignPath Foundation application was not approved, so the project does not claim to be signed by SignPath or any trusted publisher. All releases are built by GitHub Actions from commits in this repository; verify downloaded files with the bundled `SHA256SUMS.txt`.
 
-- **签名状态、构建来源与校验**：[CODE_SIGNING.md](CODE_SIGNING.md)
-- **Privacy policy**：Vein 不收集、不上传遥测或使用数据；仅当用户主动触发 Git worktree 在线检查且本机有 `gh` 时，才通过本地 `gh` 查询 GitHub PR 状态。This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **Signing status, provenance, and verification**: [CODE_SIGNING.md](CODE_SIGNING.md)
+- **Privacy policy**: Vein does not collect or upload telemetry or usage data. Only when the user explicitly triggers the online Git worktree check and `gh` is available locally does it query GitHub PR status through the local `gh` CLI. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-## 截图
+## Screenshots
 
-| 地图（液体血管） | 3D 流体检视 |
+| Map (liquid vessels) | 3D flow inspection |
 |---|---|
 | ![map](docs/screenshots/map.png?v=3) | ![flow](docs/screenshots/flow.png?v=3) |
 
-## 功能
+## Features
 
-- **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，多线程扫描，扫描过程中树图实时生长
-- **盘符切换**：顶栏列出本机固定磁盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 过滤 `DRIVE_FIXED`），一键切换根目录重新扫描；一次仍只处理一个根目录
-- **浏览模式**：`浏览` 标签展示当前磁盘的文件夹结构与 ≥ 1 MB 文件，点击地图上的文件夹直接进入，点击文件显示卡片（`打开`、`复制路径`、`移至回收站`）；`Ctrl+点击`文件夹可选中并直接`移至回收站`，进入文件夹后右侧顶部也可移除当前文件夹（也可点击面包屑进入上级/下级）；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
-- **三视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `树`（Git worktree 检查）
-- **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
-- **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
-- **15 类可回收空间**：`node_modules`、Rust 构建、Web 构建、Python 环境、Go 缓存、Java 构建、Flutter 构建、CMake 构建、Terraform、Package downloads、Xcode、AI models、App caches、Trash、Git worktrees；支持最小体积、未修改时长筛选与路径搜索
-- **清理**：浏览模式下的任意文件夹或 ≥ 1 MB 文件、或清理模式下单个文件夹/批量勾选 → 两步确认（批量先审阅）→ `IFileOperation` 移入 Windows 回收站（可撤销，不直接删除，支持长路径）；`树`（worktree）与 `Trash` 分类不直接删除；受管理员保护的目录会明确提示权限不足，并可在界面内`以管理员身份重新打开`后重试
-- **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）与 `移至回收站`
-- **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
-- **中英双语**：全部界面文案逐条对照
-- **离屏渲染与计时**：`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
+- **Live scan and treemap**: batch directory reads via Win32 `GetFileInformationByHandleEx`, multi-threaded scanning, and a treemap that grows while the scan is running
+- **Drive switching**: the top bar lists local fixed drives (`C:` `D:` `E:` …, filtered with `GetLogicalDriveStringsW` and `DRIVE_FIXED`); one click switches the scan root and starts a rescan. One root is processed at a time.
+- **Browse mode**: the `Browse` tab shows the folder structure and files ≥ 1 MB of the current disk. Click a folder on the map to enter it directly, or click a file to open its card (`Open`, `Copy Path`, `Move to Trash`). `Ctrl+click` a folder to select it and move it directly to Trash; after entering a folder, the top of the right panel can also remove the current folder (breadcrumbs navigate up and down as well). The right side shows a live space-by-type breakdown (Video / Images / Audio / Archives / Documents / Code / Programs / Disk images / Other) and the global top 200 largest files (≥ 1 MB). Folders with recorded identity and files ≥ 1 MB can be removed; files smaller than 1 MB only count toward totals and are not individually removable.
+- **Three views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Trees` (Git worktree check)
+- **Liquid materials**: `vessel_fs` (vessel surface + waves + glass shoulder), `halo_fs` (halo), and `flow_fs` (3D fluid) are three HLSL shaders compiled at runtime by the system `d3dcompiler_47.dll` and registered with the UI material pipeline
+- **3D cutaway view**: open with the `3D` button, drag to rotate, click to trace a file or folder, and use `Flat` to return to the treemap
+- **15 reclaimable categories**: `node_modules`, Rust builds, Web builds, Python environments, Go caches, Java builds, Flutter builds, CMake builds, Terraform, Package downloads, Xcode, AI models, App caches, Trash, and Git worktrees; filter by minimum size, untouched age, and path search
+- **Cleanup**: any folder or file ≥ 1 MB in Browse, or a single folder or batch selection in Cleanup → two-step confirmation (batch selections are reviewed first) → `IFileOperation` move to the Windows Recycle Bin (undoable, never a direct permanent delete, supports long paths). `Trees` (worktrees) and the `Trash` category are never removed directly. Administrator-protected folders show an explicit permission error and offer `Reopen as administrator` to retry.
+- **Card actions**: `Open`, `Copy Path`, `Reveal`, `Open containing folder` (File Explorer), and `Move to Trash`
+- **Git worktree checks**: reads local Git state, or queries GitHub PR merge status through `gh`; read-only checks with keep/remove recommendations
+- **Bilingual UI**: every UI string has a Chinese and English counterpart
+- **Offscreen rendering and timing**: `--render` exports frame sequences and `--time` prints scan statistics for regression and performance comparisons
 
-## 与 Leech 的关系
+## Relationship to Leech
 
-Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `0ce413d1`。差异集中在平台层：
+Vein is not a look-alike UI rewrite: it ports Leech's logic and UI code (`app`, `bloat`, `bulk`, `disk`, `flow`, `look`, `map`, `shots`, `worktrees`, `liquid`, etc.) to Windows and follows upstream `0ce413d1`. Differences are concentrated in the platform layer:
 
-| 方面 | Leech（macOS） | Vein（Windows） |
+| Area | Leech (macOS) | Vein (Windows) |
 |---|---|---|
-| 扫描 | POSIX / FSEvents 路径 | 原生 Win32 快速扫描 + 回退 `std.sys.Fs` |
-| 材质渲染 | Metal MSL | Direct3D 12 HLSL（同一套视觉效果与材质 ABI） |
-| 删除到回收站 | macOS Trash | `IFileOperation`（`FOF_ALLOWUNDO \| FOF_WANTNUKEWARNING`）+ 目录/文件身份核对 |
-| 根路径 | 默认主目录 / `/` | 默认 `%USERPROFILE%` / `C:\` 整盘模式，顶栏固定盘切换 |
-| 视图 | 清理分类聚焦 | 增加通用 `浏览`（全部文件/文件夹、类型统计、最大文件 Top 200、文件级移除）与 `清理` / `树` 三视图 |
-| 界面语言 | 英文 | 中文为主，可切英文 |
+| Scanning | POSIX / FSEvents paths | Native Win32 fast scanner + `std.sys.Fs` fallback |
+| Material rendering | Metal MSL | Direct3D 12 HLSL (same visual design and material ABI) |
+| Recycle Bin | macOS Trash | `IFileOperation` (`FOF_ALLOWUNDO \| FOF_WANTNUKEWARNING`) + folder/file identity checks |
+| Root path | Home directory / `/` by default | `%USERPROFILE%` / `C:\` whole-disk mode by default, with fixed-drive switching in the top bar |
+| Views | Cleanup categories as the primary view | Adds general `Browse` (all files/folders, type stats, top 200 largest files, file-level removal) alongside `Cleanup` / `Trees` |
+| UI language | English | Chinese by default, switchable to English |
 
-## 环境要求
+## Requirements
 
-- Windows 10/11 x64，支持 Direct3D 12 / DirectComposition 的显卡
-- 构建需要 Blood 工具链（已在 `0.0.23` 验证）
-- 可选：`git`（本地 worktree 检查）、`gh`（GitHub PR 合并状态检查）
-- 运行时不需要联网；`pkg/ui` 及其依赖已 vendored 到 `third_party/blood/`
+- Windows 10/11 x64 with a GPU that supports Direct3D 12 / DirectComposition
+- Blood toolchain to build (verified with `0.0.23`)
+- Optional: `git` (local worktree checks) and `gh` (GitHub PR merge-status checks)
+- No network access at runtime; `pkg/ui` and its dependencies are vendored under `third_party/blood/`
 
-## 构建与运行
+## Build and run
 
 ```sh
 git clone https://github.com/TryWorld2026/vein.git
@@ -85,158 +85,161 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.8 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.1.8 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
 ```
 
-单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
+To stamp PE version information separately when building and running `vein.exe`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.8
 ```
 
-推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。
+Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version information, generate `SHA256SUMS.txt`, and create a GitHub Release.
 
 ```sh
-./vein.exe                  # 默认扫描 %USERPROFILE%
-./vein.exe "D:\some\dir"    # 扫描指定目录
-./vein.exe "C:\"            # 整盘模式（顶栏显示容量条）
+./vein.exe                  # scan %USERPROFILE% by default
+./vein.exe "D:\some\dir"    # scan a specific directory
+./vein.exe "C:\"            # whole-disk mode (capacity bar in the top panel)
 ```
 
-### 操作与快捷键
+### Controls and shortcuts
 
-| 操作 | 说明 |
+| Action | Description |
 |---|---|
-| 顶栏路径 | 点击面包屑切换目录/返回上级 |
-| 盘符 `C:` `D:` … | 切换扫描根目录到对应固定磁盘 |
-| `浏览` / `清理` / `树` | 通用查看 / 可回收空间清理 / Git worktree 检查 |
-| 地图点击 | 浏览模式：点击文件夹直接进入，点击文件查看卡片，`Ctrl+点击`文件夹选中后可在卡片中移至回收站（进入后右侧顶部也可移除当前文件夹）；清理模式：点击分类块选中并在卡片中处理；红色表示可清理部分 |
-| `Esc` | 返回上级 |
-| `Ctrl+R` | 重新扫描当前根目录 |
-| `Ctrl+O` | 在资源管理器中打开当前选中/聚焦的文件夹 |
-| `Ctrl+Alt+C` | 复制选中/聚焦项路径 |
-| `平面` / `3D` | 地图与 3D 剖切视图切换；3D 中拖动旋转、点击追踪 |
-| 分类行 / 搜索框 | 按类别、最小体积、未修改时长过滤，支持路径关键词（搜索框点击输入，无快捷键） |
-| 勾选框 + `清理` | 批量审阅后两步确认移入回收站 |
-| `EN / 中` | 切换界面语言 |
-| 关闭窗口 | 退出 |
+| Top-bar path | Click breadcrumbs to switch folders / go up |
+| Drive `C:` `D:` … | Switch the scan root to that fixed drive |
+| `Browse` / `Cleanup` / `Trees` | General viewer / reclaimable-space cleanup / Git worktree checks |
+| Map click | Browse mode: click a folder to enter it, click a file to open its card; `Ctrl+click` a folder to select it and move it to Trash from the card (after entering, the right panel top can also remove the current folder). Cleanup mode: click a category cell to select it and act from the card; red shows the cleanable share. |
+| `Esc` | Go up one folder |
+| `Ctrl+R` | Rescan the current root |
+| `Ctrl+O` | Open the selected/focused folder in File Explorer |
+| `Ctrl+Alt+C` | Copy the path of the selected/focused item |
+| `Flat` / `3D` | Switch between the map and 3D cutaway view; drag to rotate and click to trace in 3D |
+| Category rows / search box | Filter by category, minimum size, untouched age, and path keywords (click the search box to type; no shortcut) |
+| Checkboxes + `Cleanup` | Batch review, then two-step confirmation to move items to the Recycle Bin |
+| `EN / 中` | Toggle the UI language |
+| Close window | Exit |
 
-### 命令行参数
+### Command-line arguments
 
 ```text
-vein.exe                                打开窗口，扫描 %USERPROFILE%
-vein.exe ROOT                           打开窗口，扫描指定目录
-vein.exe ROOT --time                    只扫描，打印文件/节点/分类体积与耗时
+vein.exe                                open the window and scan %USERPROFILE%
+vein.exe ROOT                           open the window and scan ROOT
+vein.exe ROOT --time                    scan only; print file/node/category sizes and timings
 vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 ```
 
-- `--time` 示例输出：
+- Example `--time` output:
 
   ```text
   10 files, 19 nodes, 0 private, 55 MB, 38 MB bloat in 2 items
   read 5 ms, finish 0 ms
+  Sizes are logical file lengths, not estimates of space freed.
     0 linked worktrees
     28 MB  1  node_modules
     9 MB   1  Rust builds
   ```
 
-- `--render`：先完整扫描，再按 `FROM..TO` 秒回放脚本（`SPEED` 倍速，`EVERY` 每隔多少帧写一帧），把原始 **BGRA 2880×1800** 帧写到 stdout（1440×900 逻辑点 × 2 DPI）。渲染不会执行任何清理任务。
+- `--render`: complete the scan first, then replay the script from `FROM` to `TO` seconds (`SPEED` multiplier, `EVERY` writes every Nth frame) and write raw **BGRA 2880×1800** frames to stdout (1440×900 logical points × 2 DPI). Rendering never performs cleanup actions.
 
   ```sh
   ./vein.exe "D:\some\dir" --render 0 5 2 1 intro \
     | ffmpeg -f rawvideo -pix_fmt bgra -s 2880x1800 -r 60 -i - out.mp4
   ```
 
-- `VEIN_LANG=en`：以英文启动（等价于点击顶栏 `EN`）
+- `VEIN_LANG=en`: start in English (equivalent to clicking `EN` in the top bar)
 
-## 安全模型
+## Security model
 
-- **两步确认**：`移至回收站` → `确认移至回收站`，或批量勾选后先进入审阅列表
-- **目录身份核对**：扫描时记录 `FolderId`（卷号、文件号、修改时间），移动前再次核对；目录在扫描后被替换、不可访问或身份缺失时拒绝执行并提示重新扫描。≥ 1 MB 的普通文件同样记录文件身份并在移入回收站前核对
-- **失败分类**：`recycle_problem(code)` 把 C 侧返回码译为界面提示：`5` 权限不足、`32` 被占用、`-3` 内容受保护/Shell 中止、`-1` 用户取消、`-2` 身份变化、其余 `recycle-failed:错误码`
-- **可移除范围**：仅限记录了身份的文件夹或 ≥ 1 MB 的文件；根目录、Git worktree、`Trash` 分类不可直接移除（保护与当前视图/筛选无关）；普通文件在两步确认后进入回收站，可随时恢复
-- **可撤销**：通过 Windows 回收站删除，使用 `IFileOperation`（`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING`）；若无法进入回收站会返回错误并在界面提示，不会静默永久删除；长路径通过 Shell PIDL 逐级组合送入回收站
-- **权限不足**：移入前先对目标请求 `DELETE` 权限做预检；无权限（如 `Program Files` 下的受保护目录）时显示“权限不足”并保留目录，不再误报“已取消”。界面提供`以管理员身份重新打开`按钮（UAC 提权后打开原根目录，拒绝或失败时保留提示）；若目录内有子项无法删除导致 Shell 中止，提示内容受保护或被占用，同样提供提权重试。取消 UAC 保持“未获得管理员权限”，目录不会被移动
-- **硬链接**：同一文件的多个名字共享一份物理字节；`≥ 1 MB` 的每个名字都会显示并标明硬链接，可分别移入回收站。移除一个名字时字节归属自动转移给剩余名字，全部名字删除后才从统计中扣除
-- **缓存保护**（与上游同步）：`CACHEDIR.TAG` 必须通过头部与目录项身份校验；遇到被跳过的 reparse point / 云端占位条目时保护祖先缓存；扫描不完整（存在被拒目录）时其中的缓存不进入可清理列表
-- **Git 保护**：裸仓库（`HEAD`/`refs`/`objects`）按 Git 目录处理；缓存内的独立 checkout 不保护同级缓存；`.git` 大小写变体同样识别
-- **分类边界**：`Cargo.toml` 仅普通文件生效（目录不生效）；CMake 构建排除非文件 Cargo 标记；Windows 大小写不敏感卷上的 `TARGET` 别名通过卷标志（`FILE_CASE_SENSITIVE_INFO`）判断
-- **路径大小写**：Windows 项目根目录判断对 `AppData`、`Windows`、`Program Files` 等做大小写不敏感排除
+- **Two-step confirmation**: `Move to Trash` → `Confirm move to Trash`, or batch selection first goes through a review list
+- **Folder identity verification**: `FolderId` (volume serial, file ID, modification time) is recorded during scanning and re-checked before moving. If a folder was replaced, is inaccessible, or its identity is missing, the move is refused and the UI asks for a rescan. Regular files ≥ 1 MB also record file identity and verify it before moving to the Recycle Bin.
+- **Failure classification**: `recycle_problem(code)` maps C-side return codes to UI messages: `5` access denied, `32` in use, `-3` content protected / Shell aborted, `-1` user cancelled, `-2` identity changed, otherwise `recycle-failed:<code>`
+- **Removable scope**: only folders with recorded identity or files ≥ 1 MB. The scan root, Git worktrees, and the `Trash` category cannot be removed directly (protection is independent of the current view or filter). Regular files go to the Recycle Bin after two-step confirmation and can be restored at any time.
+- **Undoable**: removal uses the Windows Recycle Bin via `IFileOperation` (`FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING`). If an item cannot enter the Recycle Bin, an error is returned and shown in the UI instead of silently permanently deleting it. Long paths are assembled level-by-level as Shell PIDLs and sent to the Recycle Bin.
+- **Permission handling**: before moving, the target is preflighted for `DELETE` access. When access is denied (for example, protected folders under `Program Files`), the UI reports "Access denied" and keeps the folder instead of falsely reporting "cancelled". It offers `Reopen as administrator` (relaunch with UAC elevation on the original root; keeps the prompt on denial or failure). If a child item cannot be deleted and the Shell aborts, the UI reports protected or in-use content and also offers an elevated retry. Cancelling UAC keeps "administrator privileges not obtained" and does not move any folder.
+- **Hard links**: multiple names of the same file share one physical allocation. Every name ≥ 1 MB is shown with a hard-link marker and can be moved to the Recycle Bin individually. Removing one name transfers byte ownership to the remaining names; bytes are subtracted from totals only after the last name is removed.
+- **Cache protection** (synced with upstream): `CACHEDIR.TAG` must pass header and directory-identity validation; skipped reparse points / cloud placeholders protect ancestor caches; when a scan is incomplete (denied directories exist), caches inside it do not enter the cleanup list.
+- **Git protection**: bare repositories (`HEAD`/`refs`/`objects`) are handled as Git directories; an independent checkout inside a cache does not protect sibling caches; case variants of `.git` are also recognized.
+- **Classification boundaries**: `Cargo.toml` counts only as a regular file (directories do not count); CMake builds exclude non-file Cargo markers; `TARGET` aliases on case-insensitive Windows volumes are detected via the volume flag (`FILE_CASE_SENSITIVE_INFO`).
+- **Path case**: Windows project-root checks exclude `AppData`, `Windows`, `Program Files`, etc. case-insensitively.
 
-## 开发与测试
+## Development and testing
 
 ```sh
-blood check                    # 0 错误
-blood test vein_tests.blood    # 51 项测试
+blood check                    # 0 errors
+blood test vein_tests.blood    # 51 tests
 blood build -o vein.exe
 ```
 
-- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、移除后子树清理与焦点上移、worktree/Trash 保护、路径/大小写规则、快捷键动作
+- Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, subtree cleanup and focus lifting after removal, worktree/Trash protection, path/case rules, and shortcut actions
 
-## 目录
+## Layout
 
 ```text
 vein/
-├── main.blood          入口、窗口初始化、扫描线程、离屏渲染、回收站/资源管理器/剪贴板调用
-├── scan.blood          Windows 原生高速扫描器（Win32 目录批读 + 失败回落）
-├── windows.blood       路径/UTF-16/时间/大小写/别名辅助
-├── disk.blood          磁盘模型：分类、角色、缓存保护、目录身份
-├── bloat.blood         15 类回收规则、Windows 项目根判断、Cargo 别名
-├── map.blood           矩形树图布局（squarify）
-├── flow.blood          3D 流体布局与追踪
-├── app.blood           状态机、消息与后台任务
-├── bulk.blood          批量勾选、审阅与回收站任务
-├── look.blood          界面绘制与中英文文案
-├── liquid.blood        HLSL 材质着色器与材质标记
-├── shots.blood         离屏帧导出（intro / flow）
-├── worktrees.blood     Git worktree 检查与建议
-├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle；权限预检与 UAC 重开 blood_vein_elevate_reopen）与固定盘枚举（blood_vein_fixed_drives）
-├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
-├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
-├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
-├── vein_tests.blood    51 个测试
-├── package.blood       包清单（FFI 符号、依赖）
-├── workspace.blood     workspace 成员
-├── docs/               windows-feasibility.md、upstream.md、screenshots/
-├── .github/            CI、Issue / PR 模板、CODEOWNERS 与 Dependabot
-├── CONTRIBUTING.md     开发环境、提交规范与审查流程
-├── CODE_OF_CONDUCT.md  Contributor Covenant 2.1 行为准则
-├── SECURITY.md         漏洞报告渠道、支持版本与安全边界
-├── CHANGELOG.md        版本变更记录
-└── third_party/blood/  vendored Blood pkg/ui 与依赖（含本地 Windows 材质补丁，见 docs/upstream.md）
+├── README.md / README.zh-CN.md  English and Chinese documentation
+├── main.blood          entry point, window init, scan threads, offscreen rendering, Recycle Bin/Explorer/clipboard calls
+├── scan.blood          native Windows fast scanner (Win32 directory batch reads + fallback)
+├── windows.blood       path/UTF-16/time/case/alias helpers
+├── disk.blood          disk model: classification, roles, cache protection, folder identity
+├── bloat.blood         15 cleanup rules, Windows project-root checks, Cargo aliases
+├── map.blood           treemap layout (squarify)
+├── flow.blood          3D flow layout and tracing
+├── app.blood           state machine, messages, and background jobs
+├── bulk.blood          batch selection, review, and Recycle Bin jobs
+├── look.blood          UI rendering and bilingual strings
+├── liquid.blood        HLSL material shaders and material markers
+├── shots.blood         offscreen frame export (intro / flow)
+├── worktrees.blood     Git worktree checks and recommendations
+├── recycle_win.c       Recycle Bin C shim (IFileOperation + long-path PIDL walking, blood_vein_recycle; permission preflight and UAC reopen blood_vein_elevate_reopen) and fixed-drive enumeration (blood_vein_fixed_drives)
+├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
+├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
+├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
+├── vein_tests.blood    51 tests
+├── package.blood       package manifest (FFI symbols, dependencies)
+├── workspace.blood     workspace members
+├── docs/               windows-feasibility.md, upstream.md, screenshots/
+├── .github/            CI, Issue/PR templates, CODEOWNERS, and Dependabot
+├── CONTRIBUTING.md     development setup, commit conventions, and review process
+├── CODE_OF_CONDUCT.md  Contributor Covenant 2.1 code of conduct
+├── SECURITY.md         vulnerability reporting, supported versions, and security boundaries
+├── CHANGELOG.md        version history
+└── third_party/blood/  vendored Blood pkg/ui and dependencies (with local Windows material patches; see docs/upstream.md)
 ```
 
-## 文档
+## Documentation
 
-- [docs/windows-feasibility.md](docs/windows-feasibility.md) — 原版深度分析与 Windows 移植可行性
-- [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单、下次同步步骤
-- [CODE_SIGNING.md](CODE_SIGNING.md) — 签名状态、构建来源与 SHA-256 校验方式
-- [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境、测试要求、提交规范与审查流程
-- [SECURITY.md](SECURITY.md) — 漏洞报告渠道、支持版本与安全边界
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — 社区行为准则
-- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
+- [README.zh-CN.md](README.zh-CN.md) — Chinese README
+- [docs/windows-feasibility.md](docs/windows-feasibility.md) — original analysis and Windows port feasibility
+- [docs/upstream.md](docs/upstream.md) — upstream baselines, Blood patch list, next sync steps
+- [CODE_SIGNING.md](CODE_SIGNING.md) — signing status, provenance, and SHA-256 verification
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, test requirements, commit conventions, and review process
+- [SECURITY.md](SECURITY.md) — vulnerability reporting, supported versions, and security boundaries
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community code of conduct
+- [CHANGELOG.md](CHANGELOG.md) — version history
 
-## 已知限制
+## Known limitations
 
-- macOS 专属路径规则（`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`~/.Trash` 名称规则仍保留（`C:\Users\*\ .Trash` 若存在也会归入 `Trash` 并受保护）；`Trash` 分类仅提示手动清空回收站
-- hard link：同一文件的多个名字只计一份字节；≥ 1 MB 的每个名字都会显示并标明硬链接，可分别移除（字节自动归属剩余名字）；小于 1 MB 的硬链接只参与所在文件夹统计，不单独显示
-- 本地盘符上超过 `MAX_PATH`（260）的长路径支持扫描、浏览与移入回收站（Shell PIDL 逐级组合）；UNC 长路径回收不受支持；回收失败会在界面提示原因，受管理员保护的目录可一键以管理员身份重新打开重试
-- worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
-- 固定盘列表与回收执行依赖 Windows shell；打开文件夹/定位失败会在界面提示
-- 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面交互测试目前为 `vein_tests.blood` 51 项；vendored `pkg/ui` 自带测试未纳入默认运行
-- 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
-- 仅提供 Windows 构建；Linux/其他平台未维护
+- macOS-specific path rules (`/Library`, `.app`/Xcode, etc.) never match on Windows; the `~/.Trash` name rule is retained (`C:\Users\*\ .Trash` is classified as `Trash` and protected if present). The `Trash` category only prompts manual emptying of the Recycle Bin.
+- Hard links: multiple names of one file count only one physical allocation; each name ≥ 1 MB is displayed with a hard-link marker and can be moved separately (ownership transfers to remaining names); hard links smaller than 1 MB participate only in folder totals and are not listed individually.
+- Long paths over `MAX_PATH` (260) on local drives are supported for scanning, browsing, and Recycle Bin moves (Shell PIDLs built level by level); UNC long-path removal is not supported. Recycle failures are shown with a reason in the UI, and administrator-protected folders can be retried with one click after reopening as administrator.
+- Online worktree checks rely on `git`/`gh` on `PATH`; if missing or offline, the corresponding status is marked incomplete and does not block scanning or cleanup.
+- The fixed-drive list and Recycle Bin execution depend on the Windows Shell; failures to open folders or reveal items are shown in the UI.
+- Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
+- UI interaction tests currently consist of 51 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no duplicate detection, content search, or Windows context menu integration yet.
+- Windows builds only; Linux and other platforms are not maintained.
 
-## 参与贡献
+## Contributing
 
-欢迎提交 Bug、功能建议与 Pull Request：
+Bug reports, feature suggestions, and pull requests are welcome:
 
-- 开发环境、测试要求与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)
-- 社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- 安全问题请勿公开提交 Issue，按 [SECURITY.md](SECURITY.md) 私下报告
-- 用户可见变更见 [CHANGELOG.md](CHANGELOG.md)
-- 提交 Issue 时会自动显示 Bug 报告 / 功能建议模板；提交 PR 时请填写模板中的验证与安全检查项
+- Development setup, test requirements, and commit conventions: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Community code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Do not report security issues publicly; report them privately following [SECURITY.md](SECURITY.md)
+- User-visible changes: [CHANGELOG.md](CHANGELOG.md)
+- Issue templates for bug reports and feature suggestions are shown automatically; when submitting a PR, fill out the verification and security checklist in the template.
 
-## 许可
+## License
 
-- 本项目移植并复用 [Leech](https://github.com/cyriltovena/leech)（MIT）的架构与设计，`LICENSE` 为原项目许可；vendored Blood 代码许可见 `third_party/blood/LICENSE`；发行包中附 `THIRD_PARTY_NOTICES.md` 汇总第三方许可。
+- This project ports and reuses the architecture and design of [Leech](https://github.com/cyriltovena/leech) (MIT); `LICENSE` is the original project license. Vendored Blood code is licensed under `third_party/blood/LICENSE`; release packages include `THIRD_PARTY_NOTICES.md` summarizing third-party licenses.

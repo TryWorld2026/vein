@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- README 改为以英文为主，同时提供中文版 `README.zh-CN.md`；安装包同时包含中英文 README
+
 ## [0.1.8] - 2026-12-25
 
 ### Added

@@ -52,7 +52,7 @@ Vein 的核心安全承诺是：**清理操作只通过 Windows 回收站移动�
 
 ## 安全模型说明
 
-应用运行时不联网；只有用户主动触发 Git worktree 在线检查且本机存在 `gh` 时，才会通过本地 `gh` 查询 GitHub PR 状态。清理操作使用 `IFileOperation` 移入回收站，并在移动前核对目录/文件身份。完整机制与已知限制见 [README.md](README.md#安全模型)。
+应用运行时不联网；只有用户主动触发 Git worktree 在线检查且本机存在 `gh` 时，才会通过本地 `gh` 查询 GitHub PR 状态。清理操作使用 `IFileOperation` 移入回收站，并在移动前核对目录/文件身份。完整机制与已知限制见 [README.zh-CN.md](README.zh-CN.md#安全模型)。
 
 ## 协调披露
 
