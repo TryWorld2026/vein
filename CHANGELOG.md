@@ -9,6 +9,11 @@
 - 新增代码签名政策 [CODE_SIGNING.md](CODE_SIGNING.md)，用于 SignPath Foundation 申请与签名范围说明
 - 补齐标准开源项目文件：贡献指南、行为准则、安全策略、Issue / PR 模板、变更日志与仓库自动化配置
 
+### Fixed
+
+- 同步 Leech Windows 修复：整盘容量条区分逻辑大小与卷使用量；跳过子目录不再把扫描根目录标为系统目录；Trash 内含 Git checkout 时仍保留 Trash 条目
+- 升级 Blood 工具链到 `0.0.23`（CI 使用同版本）
+
 ### Security
 
 - 启用 GitHub 私密漏洞报告、依赖与密钥扫描相关仓库设置（由仓库配置管理，不改变应用行为）

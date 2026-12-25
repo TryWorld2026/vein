@@ -129,7 +129,8 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         }
     }
     if l.denied { d.denied += 1 }
-    if i == 0 && std.os.target_os() == 2 && (l.denied || l.skipped || (l.marks & BARE) == BARE) {
+    // An opaque child makes its ancestors incomplete, not its fully scanned siblings.
+    if i == 0 && std.os.target_os() == 2 && (l.denied || (l.marks & BARE) == BARE) {
         d.nodes[0].role = SYSTEM
     }
     if i != 0 { d.judge(l.id, l.identity) }
@@ -328,9 +329,10 @@ pub fn Disk.finish(mut d: Disk) {
         d.nodes[p].newest = std.num.max(d.nodes[p].newest, d.nodes[i].newest)
     }
     // Protect both ordinary checkouts and linked worktrees inside caches.
+    // Vein never moves the Trash itself, so a checkout in it must not hide its size.
     let candidates = std.mem.replace(mut d.items, [])
     for item in candidates {
-        if (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
+        if !item.kind.drains() || (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
     }
     for node in d.trees { d.items.push(Item { node, kind: .Tree }) }
     for it in mut d.items {

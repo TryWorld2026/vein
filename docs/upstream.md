@@ -7,8 +7,19 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 | 上游 | 版本 / 提交 | 位置 |
 |---|---|---|
-| `cyriltovena/leech` | `main` @ `6134bd2b`（2026-12 最新） | 纯逻辑与界面代码移植到仓库根目录 `*.blood` |
-| `anomalyco/blood` | `main` @ `5103af7e` | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
+| `cyriltovena/leech` | `main` @ `0ce413d1`（2026-12-25，已复核 23 个提交） | 纯逻辑与界面代码移植到仓库根目录 `*.blood` |
+| `anomalyco/blood` | 工具链 `0.0.23`（tag `f3fc22cb`）；vendored 包基线 `5103af7e`（0.0.22 时期；默认分支现为 `dev`） | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
+
+## 2026-12-25 同步记录（6134bd2b → 0ce413d1）
+
+已并入的 Leech Windows 修复：
+- `1c8d52b8`：区分逻辑扫描大小与卷使用量；`look.blood` 的 `tube_widths()` 在 Windows 整盘容量条不再叠加逻辑大小，面板与 `--time` 增加说明
+- `a2fc3b49`（测试 `3c090ee6` 适配为根目录 skipped 单元测试）：跳过子目录只标记祖先不完整，不把根目录标成 `SYSTEM`
+- `13692484`：Trash 内含 Git checkout 时仍保留 Trash 条目，不因 Git 过滤隐藏大小
+
+未移植：`691af1a8`（macOS 大文件审查与移入 Trash；Vein 浏览模式已有文件移除）；其余为站点/文档/CI/发布说明。测试 48 → 51 项。
+
+Blood：工具链升级到 `0.0.23` 并验证 `blood check` / `blood test` / `blood build`；vendored `pkg/ui` 仍基于 `5103af7e`，未整体同步。Blood 默认分支现为 `dev`，`v0.0.23` 相对该基线有 101 个 `pkg/ui` 提交，且本地补丁涉及文件均被上游修改，后续按需评估。
 
 ## 2026-12 同步记录（6be0d4ef → 6134bd2b）
 

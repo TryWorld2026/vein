@@ -21,13 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Blood 0.0.22
+      - name: Install Blood 0.0.23
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'blood'
           New-Item -ItemType Directory -Force -Path $root | Out-Null
-          $url = 'https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-windows-x86_64.zip'
+          $url = 'https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-windows-x86_64.zip'
           Invoke-WebRequest -Uri $url -OutFile (Join-Path $root 'blood.zip')
           Expand-Archive -Path (Join-Path $root 'blood.zip') -DestinationPath $root -Force
           Remove-Item (Join-Path $root 'blood.zip')

@@ -13,7 +13,7 @@
 ## 开发环境
 
 - Windows 10/11 x64，显卡支持 Direct3D 12 与 DirectComposition
-- [Blood](https://github.com/anomalyco/blood/releases) `0.0.22` 工具链（CI 使用该版本）
+- [Blood](https://github.com/anomalyco/blood/releases) `0.0.23` 工具链（CI 使用该版本）
 - 可选：Inno Setup 6（构建安装包）、`git` 与 `gh`（Git worktree 检查功能）
 - vendored `pkg/ui` 已包含在 `third_party/blood/`，无需单独安装
 

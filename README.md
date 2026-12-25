@@ -12,7 +12,7 @@ Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://gith
 - 仓库：<https://github.com/TryWorld2026/vein>
 - 界面以中文为主，可切换英文（顶栏 `EN / 中`，或启动时设 `VEIN_LANG=en`）
 - 目标平台：Windows 10/11 x64
-- 上游基线：Leech `main` @ `6134bd2b`，Blood 工具链 `0.0.22` + vendored `pkg/ui`（Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
+- 上游基线：Leech `main` @ `0ce413d1`（Windows 相关修复已同步），Blood 工具链 `0.0.23` + vendored `pkg/ui`（`5103af7e`，Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
 ## 下载
 
@@ -60,7 +60,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 ## 与 Leech 的关系
 
-Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `6134bd2b`。差异集中在平台层：
+Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `0ce413d1`。差异集中在平台层：
 
 | 方面 | Leech（macOS） | Vein（Windows） |
 |---|---|---|
@@ -74,7 +74,7 @@ Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面�
 ## 环境要求
 
 - Windows 10/11 x64，支持 Direct3D 12 / DirectComposition 的显卡
-- 构建需要 Blood 工具链（已在 `0.0.22` 验证）
+- 构建需要 Blood 工具链（已在 `0.0.23` 验证）
 - 可选：`git`（本地 worktree 检查）、`gh`（GitHub PR 合并状态检查）
 - 运行时不需要联网；`pkg/ui` 及其依赖已 vendored 到 `third_party/blood/`
 
@@ -167,7 +167,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 ```sh
 blood check                    # 0 错误
-blood test vein_tests.blood    # 48 项测试
+blood test vein_tests.blood    # 51 项测试
 blood build -o vein.exe
 ```
 
@@ -194,7 +194,7 @@ vein/
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
 ├── CODE_SIGNING.md     代码签名政策、团队角色与隐私说明
-├── vein_tests.blood    48 个测试
+├── vein_tests.blood    51 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md、upstream.md、screenshots/
@@ -224,7 +224,7 @@ vein/
 - worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
 - 固定盘列表与回收执行依赖 Windows shell；打开文件夹/定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面交互测试目前为 `vein_tests.blood` 48 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 界面交互测试目前为 `vein_tests.blood` 51 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
 
