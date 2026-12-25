@@ -14,6 +14,14 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 - **安装版（推荐）**：下载 `Vein-Setup-<版本>.exe`，运行安装向导，自动创建开始菜单快捷方式并附带卸载程序
 - **便携版**：下载 `vein.exe` 后直接运行
 
+每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
+
+```powershell
+(Get-FileHash .\Vein-Setup-0.1.7.exe -Algorithm SHA256).Hash.ToLower()
+```
+
+当前构建没有代码签名，首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。正式签名计划会在获得开源签名支持后补齐。
+
 ## 截图
 
 | 地图（液体血管） | 3D 流体检视 |
@@ -63,8 +71,16 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 可选：生成安装包（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.7 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
+
+单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.7
+```
+
+推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。
 
 ```sh
 ./vein.exe                  # 默认扫描 %USERPROFILE%
@@ -93,7 +109,8 @@ powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 可选：生成
 ### 命令行参数
 
 ```text
-vein.exe ROOT                           打开窗口（ROOT 必填；省略会报错并退出）
+vein.exe                                打开窗口，扫描 %USERPROFILE%
+vein.exe ROOT                           打开窗口，扫描指定目录
 vein.exe ROOT --time                    只扫描，打印文件/节点/分类体积与耗时
 vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 ```
@@ -160,7 +177,7 @@ vein/
 ├── worktrees.blood     Git worktree 检查与建议
 ├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle；权限预检与 UAC 重开 blood_vein_elevate_reopen）与固定盘枚举（blood_vein_fixed_drives）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
-├── installer/          Inno Setup 安装脚本、品牌资源与 build.ps1
+├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
 ├── vein_tests.blood    48 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
@@ -187,4 +204,4 @@ vein/
 
 ## 许可
 
-本项目移植并复用 [Leech](https://github.com/cyriltovena/leech)（MIT）的架构与设计，`LICENSE` 为原项目许可；vendored Blood 代码许可见 `third_party/blood/LICENSE`。
+- 本项目移植并复用 [Leech](https://github.com/cyriltovena/leech)（MIT）的架构与设计，`LICENSE` 为原项目许可；vendored Blood 代码许可见 `third_party/blood/LICENSE`；发行包中附 `THIRD_PARTY_NOTICES.md` 汇总第三方许可。

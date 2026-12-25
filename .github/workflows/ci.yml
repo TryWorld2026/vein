@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -40,19 +41,31 @@ jobs:
           clang --version
           where.exe lld-link
 
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $version = $env:GITHUB_REF.Substring(11)
+          } else {
+            $match = Select-String -Path 'installer\vein.iss' -Pattern '#define MyAppVersion "([^"]+)"' | Select-Object -First 1
+            if (-not $match) { throw 'MyAppVersion default not found in installer\vein.iss' }
+            $version = $match.Matches[0].Groups[1].Value
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            throw "Unsupported version '$version'; use tags like v0.1.7"
+          }
+          "value=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $version"
+
       - name: Check
         run: blood check
 
       - name: Test
         run: blood test vein_tests.blood
 
-      - name: Build
-        run: blood build -o vein.exe
-
-      - name: Smoke test
-        run: ./vein.exe . --time
-
-      - name: Build installer
+      - name: Build app, stamp version, and build installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -62,19 +75,76 @@ jobs:
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
           if (-not (Test-Path $iscc)) { throw "ISCC.exe was not found after installing Inno Setup" }
-          & $iscc "installer\vein.iss"
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          & .\installer\build.ps1 -Version "${{ steps.version.outputs.value }}" -Iscc $iscc
 
-      - name: Upload artifact
+      - name: Verify executable metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $want = "${{ steps.version.outputs.value }}"
+          $info = (Get-Item .\vein.exe).VersionInfo
+          if ($info.FileVersion -ne $want -or $info.ProductVersion -ne $want) {
+            throw "vein.exe version mismatch: FileVersion='$($info.FileVersion)', ProductVersion='$($info.ProductVersion)', expected '$want'"
+          }
+          Write-Host "vein.exe metadata: $($info.FileVersion) / $($info.ProductVersion) / $($info.OriginalFilename)"
+
+      - name: Smoke test
+        run: ./vein.exe . --time
+
+      - name: Upload executable artifact
         uses: actions/upload-artifact@v4
         with:
           name: vein-windows-x64
-          path: vein.exe
+          path: |
+            vein.exe
+            LICENSE
+            THIRD_PARTY_NOTICES.md
           if-no-files-found: error
 
-      - name: Upload installer artifact
+      - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
           name: vein-setup-windows-x64
-          path: dist/Vein-Setup-*.exe
+          path: |
+            dist/Vein-Setup-*.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vein-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify and regenerate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -la
+          if grep -q $'\r' SHA256SUMS.txt; then sed -i 's/\r$//' SHA256SUMS.txt; fi
+          sha256sum -c SHA256SUMS.txt
+          sha256sum vein.exe Vein-Setup-*.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            release-assets/vein.exe \
+            release-assets/Vein-Setup-*.exe \
+            release-assets/SHA256SUMS.txt \
+            release-assets/LICENSE \
+            release-assets/THIRD_PARTY_NOTICES.md \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "盘脉 Vein ${GITHUB_REF_NAME#v}" \
+            --generate-notes

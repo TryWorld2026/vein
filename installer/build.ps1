@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "0.1.6",
+    [string]$Version = "0.1.7",
     [string]$Iscc = ""
 )
 $ErrorActionPreference = "Stop"
@@ -9,6 +9,8 @@ Push-Location $root
 try {
     & blood build -o vein.exe
     if ($LASTEXITCODE -ne 0) { throw "blood build failed ($LASTEXITCODE)" }
+
+    & (Join-Path $PSScriptRoot "stamp-version.ps1") -Exe (Join-Path $root "vein.exe") -Version $Version
 
     $candidates = @(
         $Iscc,
@@ -24,7 +26,20 @@ try {
     $compiler = $candidates | Select-Object -First 1
     & $compiler "/DMyAppVersion=$Version" (Join-Path $root "installer\vein.iss")
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
-    Write-Output "Built $(Join-Path $root "dist\Vein-Setup-$Version.exe")"
+
+    $setup = Join-Path $root "dist\Vein-Setup-$Version.exe"
+    $assets = @(
+        @{ Path = (Join-Path $root "vein.exe"); Name = "vein.exe" },
+        @{ Path = $setup; Name = "Vein-Setup-$Version.exe" }
+    )
+    $lines = foreach ($asset in $assets) {
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset.Path).Hash.ToLowerInvariant()
+        "$hash  $($asset.Name)"
+    }
+    $sumPath = Join-Path $root "dist\SHA256SUMS.txt"
+    [System.IO.File]::WriteAllText($sumPath, (($lines -join "`n") + "`n"), [System.Text.Encoding]::ASCII)
+    Write-Output "Built $setup"
+    Write-Output "Wrote $(Join-Path $root "dist\SHA256SUMS.txt")"
 }
 finally {
     Pop-Location
