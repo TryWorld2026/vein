@@ -4,15 +4,20 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-25
+
 ### Added
 
-- 新增代码签名政策 [CODE_SIGNING.md](CODE_SIGNING.md)，用于 SignPath Foundation 申请与签名范围说明
 - 补齐标准开源项目文件：贡献指南、行为准则、安全策略、Issue / PR 模板、变更日志与仓库自动化配置
+
+### Changed
+
+- 升级 Blood 工具链到 `0.0.23`（CI 使用同版本）
+- 签名状态说明更正：[CODE_SIGNING.md](CODE_SIGNING.md) 记录 SignPath Foundation 申请未通过、当前 Release 不提供 Authenticode 签名，以及构建来源与 SHA-256 校验方式
 
 ### Fixed
 
 - 同步 Leech Windows 修复：整盘容量条区分逻辑大小与卷使用量；跳过子目录不再把扫描根目录标为系统目录；Trash 内含 Git checkout 时仍保留 Trash 条目
-- 升级 Blood 工具链到 `0.0.23`（CI 使用同版本）
 
 ### Security
 
@@ -89,7 +94,8 @@
 - **界面**：中英双语、3D 材质 HLSL 管线、离屏渲染与计时参数
 - **质量**：`blood check` 0 错误、41 项测试通过
 
-[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/TryWorld2026/vein/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/TryWorld2026/vein/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/TryWorld2026/vein/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/TryWorld2026/vein/compare/v0.1.4...v0.1.5

@@ -1,30 +1,36 @@
-# Code signing policy
+# Code signing and release verification
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+Vein currently does **not** provide Authenticode code signing. The project's application to the [SignPath Foundation](https://signpath.org/) was not approved, so releases do not contain a trusted publisher signature.
 
-## Project and signing scope
+Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.1.8).
+
+## Release provenance
 
 - **Project:** Vein (盘脉), a Windows 10/11 x64 disk space visualizer and cleanup tool.
 - **Repository:** <https://github.com/TryWorld2026/vein>
 - **License:** MIT (`LICENSE`). Third-party MIT components and notices are listed in `THIRD_PARTY_NOTICES.md`.
-- **Artifacts to be signed:** `vein.exe` and `Vein-Setup-<version>.exe` (Inno Setup installer), built from source in this repository on GitHub-hosted runners by `.github/workflows/ci.yml`.
+- **Build:** `vein.exe` and `Vein-Setup-<version>.exe` (Inno Setup installer) are built from source in this repository on GitHub-hosted runners by `.github/workflows/ci.yml` when a `v*` tag is pushed (or by the maintainer with `installer/build.ps1`).
 - **Metadata:** PE `ProductName` is `Vein`; `FileVersion` and `ProductVersion` match the release version. `installer/stamp-version.ps1` writes the version resource during the build.
-- **Provenance:** releases are built from the source, build scripts, and CI configuration in this repository. No prebuilt or proprietary binaries are included. Release assets include `SHA256SUMS.txt`.
-- **Current status:** v0.1.7 and earlier releases are unsigned. Signing will be enabled after the SignPath Foundation application is approved; once enabled, each signed release will be built by CI and approved by the Approver below.
+- **Provenance:** all source code used to build release artifacts is present in this repository; no prebuilt or proprietary binaries are included. Release assets include `SHA256SUMS.txt`.
+- **Signing status:** unsigned. The SignPath Foundation application was rejected, and the project does not use a self-signed certificate or claim a trusted publisher. If a trusted signing route becomes available, this file and the release notes will be updated before any signed release is published.
+
+## Verifying an unsigned release
+
+Download `SHA256SUMS.txt` from the same GitHub Release, then compare hashes in PowerShell:
+
+```powershell
+Get-FileHash .\Vein-Setup-<version>.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+Get-AuthenticodeSignature .\Vein-Setup-<version>.exe | Format-List Status, SignerCertificate
+```
+
+The first output must match the matching line in `SHA256SUMS.txt`. `Get-AuthenticodeSignature` is expected to report `NotSigned` for current releases.
+
+Windows SmartScreen may show "Windows protected your PC" for unsigned executables; click "More info" → "Run anyway" only after verifying the hash and source.
 
 ## Upstream provenance
 
-Vein is an independent Windows repository that creates a Windows port of the MIT-licensed [Leech](https://github.com/cyriltovena/leech) and uses the MIT-licensed [Blood](https://github.com/anomalyco/blood) toolchain and vendored `pkg/ui` platform layer. All source code used to build the signed artifacts is present in this repository; copyright and license notices for Leech and Blood are preserved in `LICENSE` and `THIRD_PARTY_NOTICES.md`.
-
-## Team roles
-
-This is currently a single-maintainer project:
-
-- **Authors** (trusted to modify source without additional review): [@TryWorld2026](https://github.com/TryWorld2026)
-- **Reviewers** (review every pull request from non-committers before merge): [@TryWorld2026](https://github.com/TryWorld2026)
-- **Approvers** (approve every signing request): [@TryWorld2026](https://github.com/TryWorld2026)
-
-MFA is enabled for both the GitHub account and the SignPath account before any signing request is approved. If additional maintainers join, this section will be updated before they participate in signing.
+Vein is an independent Windows repository that creates a Windows port of the MIT-licensed [Leech](https://github.com/cyriltovena/leech) and uses the MIT-licensed [Blood](https://github.com/anomalyco/blood) toolchain and vendored `pkg/ui` platform layer. All source code used to build the artifacts is present in this repository; copyright and license notices for Leech and Blood are preserved in `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 ## Privacy policy
 
@@ -42,13 +48,3 @@ If network behavior changes in a future release, this policy and the installer n
 - The installer creates the application directory (default `{autopf}\Vein`), a Start Menu shortcut, an optional desktop shortcut, and an uninstall entry. It does not require administrator rights by default; the user may choose an elevated install.
 - The uninstaller removes installed files, shortcuts, and the uninstall entry. Vein does not maintain a separate user database.
 - Vein reads disk contents. It only moves user-selected files/folders to the Windows Recycle Bin after explicit confirmation, and the Git worktree check is read-only. It does not modify system configuration without a corresponding visible action.
-
-## Verifying a signed release
-
-After signing is enabled, verify a downloaded artifact with PowerShell:
-
-```powershell
-Get-AuthenticodeSignature .\Vein-Setup-0.1.7.exe | Format-List Status, SignerCertificate
-```
-
-A valid release should show `Status : Valid` and a signer certificate issued to SignPath Foundation. You can also compare the file hash with the release's `SHA256SUMS.txt`.

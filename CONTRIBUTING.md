@@ -57,4 +57,4 @@ blood build -o vein.exe
 
 - 所有 PR 需要维护者审查并通过 CI（`windows` job）后才能合并。
 - 维护者可能要求补充测试、拆分变更或调整安全行为说明。
-- 代码签名政策见 [CODE_SIGNING.md](CODE_SIGNING.md)。签名构建由 GitHub Actions 从仓库中已审查的提交生成，不接受未审查的本地二进制。
+- 签名状态与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。当前 Release 不提供 Authenticode 签名；所有 Release 由 GitHub Actions 从仓库中已审查的提交生成，不接受未审查的本地二进制。

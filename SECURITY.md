@@ -48,7 +48,7 @@ Vein 的核心安全承诺是：**清理操作只通过 Windows 回收站移动�
 - 需要攻击者已经拥有本机管理员权限、且不跨越应用安全边界的问题
 - `git`、`gh`、Windows Shell 或 Blood 上游自身的漏洞（欢迎同时报告给对应上游，本项目会跟进移植修复）
 - 针对未发布分支或本地修改版本的报告
-- SmartScreen / 杀毒软件误报：当前构建可能尚未签名，签名状态见 [CODE_SIGNING.md](CODE_SIGNING.md)
+- SmartScreen / 杀毒软件误报：当前构建未签名，签名状态与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)
 
 ## 安全模型说明
 
