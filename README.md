@@ -7,10 +7,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#requirements)
 
-**Vein (盘脉)** is a native Windows disk-space visualizer and cleanup tool written in [Blood](https://github.com/anomalyco/blood) and ported from [Leech](https://github.com/cyriltovena/leech). It scans with Win32 APIs, renders a treemap and 3D flow view with Direct3D 12, and moves selected items to the Recycle Bin after folder-identity verification. Documentation is available in English and [Chinese](README.zh-CN.md). The UI defaults to Chinese and can be switched to English with the top-bar `EN / 中` toggle or `VEIN_LANG=en`.
+**Vein (盘脉)** is a native Windows disk-space visualizer and cleanup tool written in [Blood](https://github.com/anomalyco/blood) and ported from [Leech](https://github.com/cyriltovena/leech). It scans with Win32 APIs, renders a treemap and 3D flow view with Direct3D 12, and moves selected items to the Recycle Bin after folder-identity verification. Documentation is available in English and [Chinese](README.zh-CN.md). On first launch the UI follows the Windows display language (Chinese on Chinese Windows, English otherwise); the chosen language, last folder, and window size are remembered in `%LOCALAPPDATA%\\Vein\\settings.txt`. The top-bar `EN / 中` toggle switches language immediately, and `VEIN_LANG=en|zh` overrides startup.
 
 - Repository: <https://github.com/TryWorld2026/vein>
-- UI language: Chinese by default, switchable to English
+- UI language: follows the Windows display language on first launch; remembers your choice; switchable via the top-bar toggle or `VEIN_LANG`
 - Platform: Windows 10/11 x64
 - Upstream baseline: Leech `main` @ `0ce413d1` (Windows-related fixes synced); Blood toolchain `0.0.23` + vendored `pkg/ui` (`5103af7e`, Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA)
 
@@ -44,14 +44,17 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 
 ## Features
 
-- **Live scan and treemap**: batch directory reads via Win32 `GetFileInformationByHandleEx`, multi-threaded scanning, and a treemap that grows while the scan is running
-- **Drive switching**: the top bar lists local fixed drives (`C:` `D:` `E:` …, filtered with `GetLogicalDriveStringsW` and `DRIVE_FIXED`); one click switches the scan root and starts a rescan. One root is processed at a time.
+- **Live scan and treemap**: batch directory reads via Win32 `GetFileInformationByHandleEx`, multi-threaded scanning, and a treemap that grows while the scan is running; progress shows files, folders, logical bytes, and elapsed time, and `Cancel scan` stops reading while keeping what was found
+- **Drive switching**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. One root is processed at a time.
+- **Folder picker and drag-and-drop**: `Choose folder…` opens the native Windows folder picker, or drop a folder onto the window to scan it directly. Files and special locations are rejected with a clear message.
 - **Browse mode**: the `Browse` tab shows the folder structure and files ≥ 1 MB of the current disk. Click a folder on the map to enter it directly, or click a file to open its card (`Open`, `Copy Path`, `Move to Trash`). `Ctrl+click` a folder to select it and move it directly to Trash; after entering a folder, the top of the right panel can also remove the current folder (breadcrumbs navigate up and down as well). The right side shows a live space-by-type breakdown (Video / Images / Audio / Archives / Documents / Code / Programs / Disk images / Other) and the global top 200 largest files (≥ 1 MB). Folders with recorded identity and files ≥ 1 MB can be removed; files smaller than 1 MB only count toward totals and are not individually removable.
 - **Three views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Trees` (Git worktree check)
 - **Liquid materials**: `vessel_fs` (vessel surface + waves + glass shoulder), `halo_fs` (halo), and `flow_fs` (3D fluid) are three HLSL shaders compiled at runtime by the system `d3dcompiler_47.dll` and registered with the UI material pipeline
 - **3D cutaway view**: open with the `3D` button, drag to rotate, click to trace a file or folder, and use `Flat` to return to the treemap
 - **15 reclaimable categories**: `node_modules`, Rust builds, Web builds, Python environments, Go caches, Java builds, Flutter builds, CMake builds, Terraform, Package downloads, Xcode, AI models, App caches, Trash, and Git worktrees; filter by minimum size, untouched age, and path search
 - **Cleanup**: any folder or file ≥ 1 MB in Browse, or a single folder or batch selection in Cleanup → two-step confirmation (batch selections are reviewed first) → `IFileOperation` move to the Windows Recycle Bin (undoable, never a direct permanent delete, supports long paths). `Trees` (worktrees) and the `Trash` category are never removed directly. Administrator-protected folders show an explicit permission error and offer `Reopen as administrator` to retry.
+- **Recycle Bin strip**: the right panel shows the Recycle Bin's current item count and logical size, with `Open Recycle Bin` and a two-step `Empty Recycle Bin` confirmation (permanent deletion). Totals refresh after moves, emptying, or opening the app.
+- **Remembered settings**: language, last scanned folder (when it still exists), and window size are saved to `%LOCALAPPDATA%\\Vein\\settings.txt`; an explicit command-line root overrides the remembered folder.
 - **Card actions**: `Open`, `Copy Path`, `Reveal`, `Open containing folder` (File Explorer), and `Move to Trash`
 - **Git worktree checks**: reads local Git state, or queries GitHub PR merge status through `gh`; read-only checks with keep/remove recommendations
 - **Bilingual UI**: every UI string has a Chinese and English counterpart
@@ -107,7 +110,8 @@ Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version inform
 | Action | Description |
 |---|---|
 | Top-bar path | Click breadcrumbs to switch folders / go up |
-| Drive `C:` `D:` … | Switch the scan root to that fixed drive |
+| Drive `C:` `D:` … | Switch the scan root to that fixed or removable drive |
+| `Choose folder…` / drop a folder | Pick any local folder, or drop a folder onto the window, to switch the scan root |
 | `Browse` / `Cleanup` / `Trees` | General viewer / reclaimable-space cleanup / Git worktree checks |
 | Map click | Browse mode: click a folder to enter it, click a file to open its card; `Ctrl+click` a folder to select it and move it to Trash from the card (after entering, the right panel top can also remove the current folder). Cleanup mode: click a category cell to select it and act from the card; red shows the cleanable share. |
 | `Esc` | Go up one folder |
@@ -117,7 +121,9 @@ Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version inform
 | `Flat` / `3D` | Switch between the map and 3D cutaway view; drag to rotate and click to trace in 3D |
 | Category rows / search box | Filter by category, minimum size, untouched age, and path keywords (click the search box to type; no shortcut) |
 | Checkboxes + `Cleanup` | Batch review, then two-step confirmation to move items to the Recycle Bin |
-| `EN / 中` | Toggle the UI language |
+| Cancel scan button | Stop the current scan while keeping the folder tree found so far |
+| Recycle Bin strip | Open the Recycle Bin or empty it after an explicit two-step confirmation; the strip shows count and logical size |
+| `EN / 中` | Toggle the UI language immediately; the choice is remembered on the next launch |
 | Close window | Exit |
 
 ### Command-line arguments
@@ -178,7 +184,7 @@ blood build -o vein.exe
 ```text
 vein/
 ├── README.md / README.zh-CN.md  English and Chinese documentation
-├── main.blood          entry point, window init, scan threads, offscreen rendering, Recycle Bin/Explorer/clipboard calls
+├── main.blood          entry point, window init, scan threads, folder picker/drop, offscreen rendering, Recycle Bin/Explorer/clipboard calls
 ├── scan.blood          native Windows fast scanner (Win32 directory batch reads + fallback)
 ├── windows.blood       path/UTF-16/time/case/alias helpers
 ├── disk.blood          disk model: classification, roles, cache protection, folder identity
@@ -187,15 +193,16 @@ vein/
 ├── flow.blood          3D flow layout and tracing
 ├── app.blood           state machine, messages, and background jobs
 ├── bulk.blood          batch selection, review, and Recycle Bin jobs
+├── settings.blood      persisted language, last folder, and window size (%LOCALAPPDATA%\\Vein\\settings.txt)
 ├── look.blood          UI rendering and bilingual strings
 ├── liquid.blood        HLSL material shaders and material markers
 ├── shots.blood         offscreen frame export (intro / flow)
 ├── worktrees.blood     Git worktree checks and recommendations
-├── recycle_win.c       Recycle Bin C shim (IFileOperation + long-path PIDL walking, blood_vein_recycle; permission preflight and UAC reopen blood_vein_elevate_reopen) and fixed-drive enumeration (blood_vein_fixed_drives)
+├── recycle_win.c       Windows Shell C shim (IFileOperation + long-path PIDL walking, Recycle Bin open/empty, incoming and outgoing drop paths, folder picker, drive enumeration, permission preflight and UAC reopen)
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
 ├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
-├── vein_tests.blood    51 tests
+├── vein_tests.blood    57 tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
 ├── workspace.blood     workspace members
 ├── docs/               windows-feasibility.md, upstream.md, screenshots/
@@ -220,13 +227,13 @@ vein/
 
 ## Known limitations
 
-- macOS-specific path rules (`/Library`, `.app`/Xcode, etc.) never match on Windows; the `~/.Trash` name rule is retained (`C:\Users\*\ .Trash` is classified as `Trash` and protected if present). The `Trash` category only prompts manual emptying of the Recycle Bin.
+- macOS-specific path rules (`/Library`, `.app`/Xcode, etc.) never match on Windows; the `~/.Trash` name rule is retained (`C:\Users\*\ .Trash` is classified as `Trash` and protected if present). The Recycle Bin strip's `Empty Recycle Bin` action states that emptying is permanent.
 - Hard links: multiple names of one file count only one physical allocation; each name ≥ 1 MB is displayed with a hard-link marker and can be moved separately (ownership transfers to remaining names); hard links smaller than 1 MB participate only in folder totals and are not listed individually.
 - Long paths over `MAX_PATH` (260) on local drives are supported for scanning, browsing, and Recycle Bin moves (Shell PIDLs built level by level); UNC long-path removal is not supported. Recycle failures are shown with a reason in the UI, and administrator-protected folders can be retried with one click after reopening as administrator.
 - Online worktree checks rely on `git`/`gh` on `PATH`; if missing or offline, the corresponding status is marked incomplete and does not block scanning or cleanup.
-- The fixed-drive list and Recycle Bin execution depend on the Windows Shell; failures to open folders or reveal items are shown in the UI.
+- The drive list, folder picker, drop target, Recycle Bin strip, and folder actions depend on the Windows Shell; failures to open or empty the Recycle Bin, pick a folder, or reveal items are shown in the UI.
 - Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
-- UI interaction tests currently consist of 51 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- UI and state tests currently consist of 57 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
 - General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no duplicate detection, content search, or Windows context menu integration yet.
 - Windows builds only; Linux and other platforms are not maintained.
 

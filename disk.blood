@@ -78,6 +78,7 @@ pub struct Disk {
     link_groups: Vec<u32> = []
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
+    folders: u64 = 0
     denied: u64 = 0
     now: u32
 }
@@ -119,6 +120,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
     d.files += l.files.to_u64()
+    d.folders += 1
     if l.denied || l.skipped {
         // Parents have already arrived. Keep unrelated siblings eligible.
         let at = i

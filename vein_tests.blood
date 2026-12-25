@@ -362,8 +362,8 @@ test "the search field edits and clears the map" {
     let w = ui.Scene.open<Msg>(2048, a.w, a.h)
     let sh = ui.Window.headless(.Dark)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut a, .Down { x: 90.0, y: 62.0 }, draw, test_action)
-    w.input_with(mut a, .Up { x: 90.0, y: 62.0 }, draw, test_action)
+    w.input_with(mut a, .Down { x: 200.0, y: 62.0 }, draw, test_action)
+    w.input_with(mut a, .Up { x: 200.0, y: 62.0 }, draw, test_action)
     w.input_with(mut a, .Commit { text: "NODE" }, draw, test_action)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
     assert a.filters.query == "NODE" && a.results.len() == 1 && a.matches_only
@@ -972,4 +972,116 @@ test "worktree and Trash items stay protected regardless of view or filters" {
     assert !d.can_remove(1)
     d.items[0].kind = .Node
     assert d.can_remove(1)
+}
+
+test "cancelling a scan keeps what was found and closes the reader" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veincancel")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        std.sys.Fs.write(std.path.join(root, "loose.bin"), [1, 2, 3])?
+        for i in 0..30 { std.sys.Fs.make_dir_all(std.path.join(root, "d$i"))? }
+        let d = Disk.new(root, test_now())
+        let scan = Scan.new()
+        defer (move scan).close()
+        let got = false
+        scope {
+            let reader = fork { scan.run(root) }
+            if scan.next() is .Some(b) { d.merge(move b); got = true }
+            scan.cancel()
+            while scan.next() is .Some(b) { d.merge(move b) }
+            reader.join_ok()
+        }
+        d.finish()
+        assert got && d.files >= 1 && d.folders >= 1 && d.bytes(0) >= 3
+    }
+}
+
+test "settings survive a round trip and a missing file" {
+    let parsed = parse_settings("lang=en\nroot=C:/Work/My Files\nwidth=1280\nheight=720\n")
+    assert !parsed.chinese && parsed.has_lang && parsed.root == "C:/Work/My Files" && parsed.width == 1280 && parsed.height == 720
+    let again = parse_settings(encode_settings(parsed))
+    assert !again.chinese && again.has_lang && again.root == "C:/Work/My Files" && again.width == 1280 && again.height == 720
+    let broken = parse_settings("lang=fr\nwidth=abc\nheight=999999999999999999999\n")
+    assert broken.chinese && broken.has_lang && broken.width == 0 && broken.height == 0
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veinsettings")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = std.path.join(dir.path(), "nested/settings.txt")
+        save_settings_to(path.clone(), Settings { chinese: false, has_lang: true, root: "D:/Data", width: 1200, height: 800 })
+        let loaded = load_settings_from(path.clone())
+        assert !loaded.chinese && loaded.has_lang && loaded.root == "D:/Data" && loaded.width == 1200 && loaded.height == 800
+        let missing = load_settings_from(std.path.join(dir.path(), "missing.txt"))
+        assert missing.chinese && !missing.has_lang && missing.root == ""
+    }
+}
+
+test "the language, size and root reach saved settings" {
+    let a = with_item(.Node)
+    a.home = "C:/Users/me"
+    a.resize(1200.0, 760.0)
+    a.act(.Lang)
+    let s = a.settings()
+    assert !s.chinese && s.has_lang && s.root == "/x" && s.width == 1200 && s.height == 760 && a.save_requested
+}
+
+test "cancelling a scan reports it and keeps the partial map" {
+    let a = with_item(.Node)
+    a.reading = true
+    a.busy = true
+    a.act(.CancelScan)
+    assert a.cancel_pending
+    a.act(.CancelScan)
+    assert a.cancel_pending
+    a.grew(false)
+    assert !a.reading && !a.busy && !a.cancel_pending && a.note != ""
+}
+
+test "the folder picker and opened folders change the root safely" {
+    let a = with_item(.Node)
+    a.home = "C:/Users/me"
+    a.act(.PickFolder)
+    assert a.picking
+    a.folder_picked(-1, "")
+    assert !a.picking && a.disk.root == "/x" && a.jobs.is_empty()
+    a.act(.PickFolder)
+    a.folder_picked(1223, "")
+    assert !a.picking && a.note != "" && a.jobs.is_empty()
+    a.act(.PickFolder)
+    a.folder_picked(0, "C:\\Work\\")
+    assert !a.picking && a.disk.root == "C:/Work" && a.reading && a.busy
+    assert a.jobs.len() == 1 && (a.jobs[0] is .Scan) && a.save_requested
+    a.act(.PickFolder)
+    assert !a.picking
+    a.grew(false)
+    a.save_requested = false
+    a.open_root("C:/Work")
+    assert !a.reading && !a.save_requested && a.jobs.len() == 1
+    a.act(.PickFolder)
+    assert a.picking
+}
+
+test "the Recycle Bin strip arms, empties and refreshes its totals" {
+    let a = with_item(.Node)
+    a.act(.AskEmptyTrash)
+    assert !a.empty_armed
+    a.trash_items = 2
+    a.trash_bytes = 4096
+    a.act(.AskEmptyTrash)
+    assert a.empty_armed
+    a.act(.CancelEmptyTrash)
+    assert !a.empty_armed
+    a.act(.AskEmptyTrash)
+    a.act(.ConfirmEmptyTrash)
+    assert !a.empty_armed && a.busy && a.jobs.len() == 1 && (a.jobs[0] is .EmptyTrash)
+    a.take(.TrashEmptied { code: 0 })
+    assert !a.busy && a.trash_dirty && a.note != ""
+    a.trash_dirty = false
+    a.take(.Trashed { node: 1, problem: "" })
+    assert a.trash_dirty
+    a.jobs.clear()
+    a.act(.OpenTrash)
+    assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .OpenTrash)
+    a.take(.Failed { message: "recycle-open-failed" })
+    assert !a.busy && a.note != ""
 }

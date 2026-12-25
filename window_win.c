@@ -14,6 +14,7 @@
 #define _UNICODE
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #include <dwmapi.h>
 #include <stdint.h>
 #include <wchar.h>
@@ -60,6 +61,13 @@ static BOOL CALLBACK vein_find_window(HWND hwnd, LPARAM lp) {
         return FALSE;
     }
     return TRUE;
+}
+
+/// The app's top-level window, or NULL before it exists.
+HWND blood_vein_main_window(void) {
+    HWND hwnd = NULL;
+    EnumWindows(vein_find_window, (LPARAM)&hwnd);
+    return hwnd;
 }
 
 static void vein_set_icon(HWND hwnd) {
@@ -110,4 +118,61 @@ int32_t blood_vein_brand_window(void) {
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     return 1;
+}
+
+static WNDPROC vein_old_proc = NULL;
+static wchar_t vein_drop_path[32768];
+static volatile LONG vein_drop_ready = 0;
+
+static LRESULT CALLBACK vein_drop_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_DROPFILES) {
+        HDROP drop = (HDROP)wParam;
+        UINT count = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
+        if (count > 0) {
+            UINT len = DragQueryFileW(drop, 0, vein_drop_path,
+                (UINT)(sizeof(vein_drop_path) / sizeof(vein_drop_path[0])));
+            if (len > 0 && len < (UINT)(sizeof(vein_drop_path) / sizeof(vein_drop_path[0]))) {
+                InterlockedExchange(&vein_drop_ready, 1);
+            }
+        }
+        DragFinish(drop);
+        return 0;
+    }
+    return CallWindowProcW(vein_old_proc, hwnd, msg, wParam, lParam);
+}
+
+/// Lets the user drop a folder onto the window. Must run after the window is open.
+int32_t blood_vein_enable_drops(void) {
+    HWND hwnd = blood_vein_main_window();
+    if (!hwnd) return 0;
+    DragAcceptFiles(hwnd, TRUE);
+#ifndef WM_COPYGLOBALDATA
+#define WM_COPYGLOBALDATA 0x0049
+#endif
+#ifndef MSGFLT_ALLOW
+#define MSGFLT_ALLOW 1
+#endif
+    (void)ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, NULL);
+    (void)ChangeWindowMessageFilterEx(hwnd, WM_COPYGLOBALDATA, MSGFLT_ALLOW, NULL);
+    if (!vein_old_proc) {
+        vein_old_proc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)vein_drop_proc);
+    }
+    return vein_old_proc ? 1 : 0;
+}
+
+int32_t blood_vein_has_drop(void) {
+    return InterlockedCompareExchange(&vein_drop_ready, 0, 0) != 0 ? 1 : 0;
+}
+
+/// Copies the most recently dropped folder path into `out` and clears it.
+/// Returns the length written, or 0 when no drop is waiting.
+int32_t blood_vein_take_drop(wchar_t *out, int cap) {
+    if (!out || cap <= 1) return 0;
+    if (InterlockedCompareExchange(&vein_drop_ready, 0, 0) == 0) return 0;
+    size_t len = wcslen(vein_drop_path);
+    if (len >= (size_t)cap) len = (size_t)cap - 1;
+    memcpy(out, vein_drop_path, len * sizeof(wchar_t));
+    out[len] = 0;
+    InterlockedExchange(&vein_drop_ready, 0);
+    return (int32_t)len;
 }

@@ -7,10 +7,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#环境要求)
 
-**盘脉 (Vein)** 是 Windows 平台的磁盘空间可视化与清理工具，使用 [Blood](https://github.com/anomalyco/blood) 编写，以 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为基准移植。它通过 Win32 API 扫描磁盘，使用 Direct3D 12 渲染矩形树图与 3D 流体检视，并在核对目录/文件身份后将被选项目移入 Windows 回收站。文档提供 [English](README.md) 与简体中文版本；界面默认中文，可通过顶栏 `EN / 中` 或设置 `VEIN_LANG=en` 切换为英文。
+**盘脉 (Vein)** 是 Windows 平台的磁盘空间可视化与清理工具，使用 [Blood](https://github.com/anomalyco/blood) 编写，以 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为基准移植。它通过 Win32 API 扫描磁盘，使用 Direct3D 12 渲染矩形树图与 3D 流体检视，并在核对目录/文件身份后将被选项目移入 Windows 回收站。文档提供 [English](README.md) 与简体中文版本；首次启动跟随 Windows 显示语言（中文 Windows 显示中文，其他语言显示英文），界面语言、上次文件夹与窗口大小保存在 `%LOCALAPPDATA%\\Vein\\settings.txt`。顶栏 `EN / 中` 可立即切换语言，`VEIN_LANG=en|zh` 可覆盖启动语言。
 
 - 仓库：<https://github.com/TryWorld2026/vein>
-- 界面语言：默认中文，可切换英文
+- 界面语言：首次启动跟随 Windows 显示语言；记住用户选择；可通过顶栏或 `VEIN_LANG` 切换
 - 目标平台：Windows 10/11 x64
 - 上游基线：Leech `main` @ `0ce413d1`（Windows 相关修复已同步），Blood 工具链 `0.0.23` + vendored `pkg/ui`（`5103af7e`，Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
@@ -44,14 +44,17 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 
 ## 功能
 
-- **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，多线程扫描，扫描过程中树图实时生长
-- **盘符切换**：顶栏列出本机固定磁盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 过滤 `DRIVE_FIXED`），一键切换根目录重新扫描；一次仍只处理一个根目录
+- **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，多线程扫描，扫描过程中树图实时生长；进度显示文件数、文件夹数、已读逻辑字节与耗时，`取消扫描` 会停止读取并保留已扫描结果
+- **盘符切换**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描；一次仍只处理一个根目录
+- **文件夹选择与拖放**：点击 `选择文件夹…` 打开系统文件夹选择器，或直接把文件夹拖到窗口即可扫描该目录；文件与特殊位置会给出明确提示
 - **浏览模式**：`浏览` 标签展示当前磁盘的文件夹结构与 ≥ 1 MB 文件，点击地图上的文件夹直接进入，点击文件显示卡片（`打开`、`复制路径`、`移至回收站`）；`Ctrl+点击`文件夹可选中并直接`移至回收站`，进入文件夹后右侧顶部也可移除当前文件夹（也可点击面包屑进入上级/下级）；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
 - **三视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `树`（Git worktree 检查）
 - **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
 - **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
 - **15 类可回收空间**：`node_modules`、Rust 构建、Web 构建、Python 环境、Go 缓存、Java 构建、Flutter 构建、CMake 构建、Terraform、Package downloads、Xcode、AI models、App caches、Trash、Git worktrees；支持最小体积、未修改时长筛选与路径搜索
 - **清理**：浏览模式下的任意文件夹或 ≥ 1 MB 文件、或清理模式下单个文件夹/批量勾选 → 两步确认（批量先审阅）→ `IFileOperation` 移入 Windows 回收站（可撤销，不直接删除，支持长路径）；`树`（worktree）与 `Trash` 分类不直接删除；受管理员保护的目录会明确提示权限不足，并可在界面内`以管理员身份重新打开`后重试
+- **回收站操作条**：右侧面板显示回收站当前项目数与逻辑占用，可`打开回收站`或两步确认后`清空回收站`（永久删除）；移动、清空或重新打开应用后刷新统计
+- **记住设置**：语言、上次扫描的文件夹（仍存在时）与窗口大小保存到 `%LOCALAPPDATA%\\Vein\\settings.txt`；命令行显式指定的目录优先于记住的目录
 - **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）与 `移至回收站`
 - **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
 - **中英双语**：全部界面文案逐条对照
@@ -107,7 +110,8 @@ powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.e
 | 操作 | 说明 |
 |---|---|
 | 顶栏路径 | 点击面包屑切换目录/返回上级 |
-| 盘符 `C:` `D:` … | 切换扫描根目录到对应固定磁盘 |
+| 盘符 `C:` `D:` … | 切换扫描根目录到对应固定磁盘或可移动盘 |
+| `选择文件夹…` / 拖入文件夹 | 选择任意本地文件夹，或把文件夹拖到窗口，切换扫描根目录 |
 | `浏览` / `清理` / `树` | 通用查看 / 可回收空间清理 / Git worktree 检查 |
 | 地图点击 | 浏览模式：点击文件夹直接进入，点击文件查看卡片，`Ctrl+点击`文件夹选中后可在卡片中移至回收站（进入后右侧顶部也可移除当前文件夹）；清理模式：点击分类块选中并在卡片中处理；红色表示可清理部分 |
 | `Esc` | 返回上级 |
@@ -117,7 +121,9 @@ powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.e
 | `平面` / `3D` | 地图与 3D 剖切视图切换；3D 中拖动旋转、点击追踪 |
 | 分类行 / 搜索框 | 按类别、最小体积、未修改时长过滤，支持路径关键词（搜索框点击输入，无快捷键） |
 | 勾选框 + `清理` | 批量审阅后两步确认移入回收站 |
-| `EN / 中` | 切换界面语言 |
+| 取消扫描按钮 | 停止当前扫描并保留已找到的目录树 |
+| 回收站操作条 | 打开回收站，或经明显两步确认后清空；显示项目数与逻辑大小 |
+| `EN / 中` | 立即切换界面语言；选择在下次启动时保留 |
 | 关闭窗口 | 退出 |
 
 ### 命令行参数
@@ -178,7 +184,7 @@ blood build -o vein.exe
 ```text
 vein/
 ├── README.md / README.zh-CN.md  英文与中文文档
-├── main.blood          入口、窗口初始化、扫描线程、离屏渲染、回收站/资源管理器/剪贴板调用
+├── main.blood          入口、窗口初始化、扫描线程、文件夹选择/拖放、离屏渲染、回收站/资源管理器/剪贴板调用
 ├── scan.blood          Windows 原生高速扫描器（Win32 目录批读 + 失败回落）
 ├── windows.blood       路径/UTF-16/时间/大小写/别名辅助
 ├── disk.blood          磁盘模型：分类、角色、缓存保护、目录身份
@@ -187,15 +193,16 @@ vein/
 ├── flow.blood          3D 流体布局与追踪
 ├── app.blood           状态机、消息与后台任务
 ├── bulk.blood          批量勾选、审阅与回收站任务
+├── settings.blood      保存语言、上次文件夹与窗口大小（%LOCALAPPDATA%\\Vein\\settings.txt）
 ├── look.blood          界面绘制与中英文文案
 ├── liquid.blood        HLSL 材质着色器与材质标记
 ├── shots.blood         离屏帧导出（intro / flow）
 ├── worktrees.blood     Git worktree 检查与建议
-├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle；权限预检与 UAC 重开 blood_vein_elevate_reopen）与固定盘枚举（blood_vein_fixed_drives）
+├── recycle_win.c       Windows Shell C shim（IFileOperation + 长路径 PIDL、回收站打开/清空、拖放目标、文件夹选择器、盘符枚举、权限预检与 UAC 重开）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
 ├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
-├── vein_tests.blood    51 个测试
+├── vein_tests.blood    57 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md、upstream.md、screenshots/
@@ -220,13 +227,13 @@ vein/
 
 ## 已知限制
 
-- macOS 专属路径规则（`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`~/.Trash` 名称规则仍保留（`C:\Users\*\ .Trash` 若存在也会归入 `Trash` 并受保护）；`Trash` 分类仅提示手动清空回收站
+- macOS 专属路径规则（`/Library`、`.app`/Xcode 等）在 Windows 上不会命中；`~/.Trash` 名称规则仍保留（`C:\Users\*\ .Trash` 若存在也会归入 `Trash` 并受保护）；回收站操作条的`清空回收站`会明确提示永久删除
 - hard link：同一文件的多个名字只计一份字节；≥ 1 MB 的每个名字都会显示并标明硬链接，可分别移除（字节自动归属剩余名字）；小于 1 MB 的硬链接只参与所在文件夹统计，不单独显示
 - 本地盘符上超过 `MAX_PATH`（260）的长路径支持扫描、浏览与移入回收站（Shell PIDL 逐级组合）；UNC 长路径回收不受支持；回收失败会在界面提示原因，受管理员保护的目录可一键以管理员身份重新打开重试
 - worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
-- 固定盘列表与回收执行依赖 Windows shell；打开文件夹/定位失败会在界面提示
+- 盘符列表、文件夹选择器、拖放目标、回收站操作条与文件夹操作依赖 Windows Shell；打开/清空回收站、选择文件夹或定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面交互测试目前为 `vein_tests.blood` 51 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 界面与状态测试目前为 `vein_tests.blood` 57 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
 

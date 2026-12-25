@@ -1,0 +1,63 @@
+/// User choices that should survive a restart: language, last folder, window size.
+namespace vein
+
+pub struct Settings {
+    pub chinese: bool = true
+    pub has_lang: bool = false
+    pub root: str = ""
+    pub width: u32 = 0
+    pub height: u32 = 0
+}
+
+/// `%LOCALAPPDATA%\Vein\settings.txt`, falling back to APPDATA or the user profile.
+fn settings_dir() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("LOCALAPPDATA") ?? std.sys.Env.var("APPDATA") ?? std.sys.Env.var("USERPROFILE") ?? "C:/"
+    let clean = std.text.replace(base, "\\", "/")
+    if clean.ends_with("/") { "${clean}Vein" } else { "$clean/Vein" }
+}
+
+pub fn settings_path() -> str needs { std.sys.Env } { "${settings_dir()}/settings.txt" }
+
+pub fn parse_settings(text: str) -> Settings {
+    let out = Settings {}
+    for line in text.split("\n") {
+        let row = line.trim()
+        if row == "" || row.starts_with("#") { continue }
+        let at = try { std.text.find(row, "=")? } catch { NotFound { .. } => continue }
+        let key = row[0..at].trim()
+        let value = row[at + 1..row.len()].trim()
+        if key == "lang" {
+            out.has_lang = true
+            out.chinese = !(value == "en" || value == "en-US" || value == "en_US")
+        } else if key == "root" {
+            out.root = value.clone()
+        } else if key == "width" {
+            let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+            if n > 0 && n <= 0xFFFF_FFFF { out.width = n.to_u32() }
+        } else if key == "height" {
+            let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+            if n > 0 && n <= 0xFFFF_FFFF { out.height = n.to_u32() }
+        }
+    }
+    out
+}
+
+pub fn encode_settings(s: Settings) -> str {
+    let lang = if s.chinese { "zh" } else { "en" }
+    "lang=$lang\nroot=${s.root}\nwidth=${s.width}\nheight=${s.height}\n"
+}
+
+pub fn load_settings_from(path: str) -> Settings needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => return Settings {}, std.Malformed { .. } => return Settings {} }
+    parse_settings(text)
+}
+
+pub fn save_settings_to(path: str, s: Settings) needs { std.sys.Fs } {
+    let dir = try { std.path.parent_in(.Windows, path)? } catch { std.NotFound { .. } => "" }
+    if dir != "" { let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => return } }
+    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(encode_settings(s)))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn load_settings() -> Settings needs { std.sys.Env, std.sys.Fs } { load_settings_from(settings_path()) }
+
+pub fn save_settings(s: Settings) needs { std.sys.Env, std.sys.Fs } { save_settings_to(settings_path(), s) }

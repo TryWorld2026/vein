@@ -16,7 +16,11 @@
 #include <string.h>
 #include <wchar.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <ctype.h>
+
+// The window helper owns the top-level HWND; it is linked from window_win.c.
+extern HWND blood_vein_main_window(void);
 
 // Fixed GUIDs keep the build independent of uuid.lib.
 static const CLSID VEIN_CLSID_FileOperation = {
@@ -27,6 +31,10 @@ static const IID VEIN_IID_IShellItem = {
     0x43826d1e, 0xe718, 0x42ee, {0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe}};
 static const IID VEIN_IID_IShellFolder = {
     0x000214e6, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const CLSID VEIN_CLSID_FileOpenDialog = {
+    0xdc1c5a9c, 0xe88a, 0x4dde, {0xa5, 0xa1, 0x60, 0xf8, 0x2a, 0x20, 0xae, 0xf7}};
+static const IID VEIN_IID_IFileOpenDialog = {
+    0xd57c7288, 0xd4ad, 0x4768, {0xbe, 0x02, 0x9d, 0x96, 0x95, 0x32, 0xd9, 0x60}};
 
 static wchar_t *vein_long_path(const wchar_t *path) {
     size_t n = wcslen(path);
@@ -221,7 +229,7 @@ int blood_vein_elevate_reopen(const wchar_t *root) {
     return code;
 }
 
-// Lists fixed local drives as a double-NUL terminated UTF-16 multi-string.
+// Lists local fixed, removable and RAM drives as a double-NUL terminated UTF-16 multi-string.
 // Returns the number of UTF-16 units written before the final NUL.
 int blood_vein_fixed_drives(wchar_t *out, int cap) {
     wchar_t all[512];
@@ -229,7 +237,8 @@ int blood_vein_fixed_drives(wchar_t *out, int cap) {
     if (n == 0 || n >= 511 || cap < 8) return 0;
     int w = 0;
     for (const wchar_t *p = all; *p; p += wcslen(p) + 1) {
-        if (GetDriveTypeW(p) != DRIVE_FIXED) continue;
+        DWORD kind = GetDriveTypeW(p);
+        if (kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE && kind != DRIVE_RAMDISK) continue;
         int len = (int)wcslen(p);
         if (w + len + 2 >= cap) break;
         memcpy(out + w, p, (len + 1) * sizeof(wchar_t));
@@ -238,4 +247,84 @@ int blood_vein_fixed_drives(wchar_t *out, int cap) {
     if (w == 0) return 0;
     out[w] = 0;
     return w;
+}
+
+// Returns the current Recycle Bin contents in bytes and items; 0 on success, an HRESULT otherwise.
+int blood_vein_recycle_bin_info(uint64_t *bytes, uint64_t *items) {
+    if (!bytes || !items) return E_INVALIDARG;
+    SHQUERYRBINFO info;
+    ZeroMemory(&info, sizeof(info));
+    info.cbSize = sizeof(info);
+    HRESULT hr = SHQueryRecycleBinW(NULL, &info);
+    if (SUCCEEDED(hr)) {
+        *bytes = info.i64Size > 0 ? (uint64_t)info.i64Size : 0;
+        *items = info.i64NumItems > 0 ? (uint64_t)info.i64NumItems : 0;
+    }
+    return (int)hr;
+}
+
+// Empties every drive's Recycle Bin without asking again: the window already confirmed.
+// Returns S_OK (0) or an HRESULT error.
+int blood_vein_empty_recycle_bin(void) {
+    return (int)SHEmptyRecycleBinW(NULL, NULL, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+}
+
+// Opens the Recycle Bin in Explorer. Returns 0 on success.
+int blood_vein_open_recycle_bin(void) {
+    INT_PTR r = (INT_PTR)ShellExecuteW(NULL, L"open", L"shell:RecycleBinFolder", NULL, NULL, SW_SHOWNORMAL);
+    return r > 32 ? 0 : (r != 0 ? (int)r : 1);
+}
+
+// Shows the modern folder picker. Writes a NUL-terminated path and returns 0, -1 on cancel,
+// or an HRESULT/Win32 error code. `cap` is the output buffer in UTF-16 units.
+int blood_vein_pick_folder(wchar_t *out, int cap) {
+    if (!out || cap <= 0) return ERROR_INVALID_PARAMETER;
+    out[0] = 0;
+    HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    int uninit = SUCCEEDED(init);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return (int)init;
+
+    IFileOpenDialog *dialog = NULL;
+    HRESULT hr = CoCreateInstance(&VEIN_CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+        &VEIN_IID_IFileOpenDialog, (void **)&dialog);
+    if (FAILED(hr) || !dialog) {
+        if (uninit) CoUninitialize();
+        return FAILED(hr) ? (int)hr : E_FAIL;
+    }
+
+    DWORD options = 0;
+    if (SUCCEEDED(dialog->lpVtbl->GetOptions(dialog, &options))) {
+        options |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+        (void)dialog->lpVtbl->SetOptions(dialog, options);
+    }
+    (void)dialog->lpVtbl->SetTitle(dialog, L"选择文件夹 / Choose folder");
+
+    int result = 0;
+    hr = dialog->lpVtbl->Show(dialog, blood_vein_main_window());
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        result = -1;
+    } else if (FAILED(hr)) {
+        result = (int)hr;
+    } else {
+        IShellItem *item = NULL;
+        hr = dialog->lpVtbl->GetResult(dialog, &item);
+        if (SUCCEEDED(hr) && item) {
+            PWSTR path = NULL;
+            hr = item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &path);
+            if (SUCCEEDED(hr) && path) {
+                size_t len = wcslen(path);
+                if (len == 0 || len >= (size_t)cap) result = ERROR_BUFFER_OVERFLOW;
+                else memcpy(out, path, (len + 1) * sizeof(wchar_t));
+                CoTaskMemFree(path);
+            } else {
+                result = FAILED(hr) ? (int)hr : E_FAIL;
+            }
+            item->lpVtbl->Release(item);
+        } else {
+            result = FAILED(hr) ? (int)hr : E_FAIL;
+        }
+    }
+    dialog->lpVtbl->Release(dialog);
+    if (uninit) CoUninitialize();
+    return result;
 }

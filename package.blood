@@ -4,7 +4,7 @@ Package {
     name: "vein"
     entry: "vein.main"
     ffi: Ffi {
-        symbols: ["blood_ui_live_relayout_cb", "blood_ui_register_material", "blood_vein_recycle", "blood_vein_elevate_reopen", "blood_vein_fixed_drives", "blood_vein_brand_window", "CreateFileW", "GetFileInformationByHandleEx", "CloseHandle", "GetLastError", "GetSystemMetrics", "GetDpiForSystem", "GetDiskFreeSpaceExW"]
+        symbols: ["blood_ui_live_relayout_cb", "blood_ui_register_material", "blood_vein_recycle", "blood_vein_elevate_reopen", "blood_vein_fixed_drives", "blood_vein_brand_window", "blood_vein_recycle_bin_info", "blood_vein_empty_recycle_bin", "blood_vein_open_recycle_bin", "blood_vein_pick_folder", "blood_vein_enable_drops", "blood_vein_has_drop", "blood_vein_take_drop", "GetUserDefaultUILanguage", "CreateFileW", "GetFileInformationByHandleEx", "CloseHandle", "GetLastError", "GetSystemMetrics", "GetDpiForSystem", "GetDiskFreeSpaceExW"]
         windows: Link { c_sources: ["recycle_win.c", "window_win.c"], libs: ["shell32", "ole32", "user32", "dwmapi"] }
     }
     deps: [

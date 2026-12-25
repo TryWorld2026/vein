@@ -131,6 +131,15 @@ priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
     })
 }
 
+/// A control that is visibly unavailable while `off` is true.
+priv fn control_off(mut v: ui.View<Msg>, on: bool, off: bool) -> ui.StyleId {
+    if !off { return control(mut v, on) }
+    v.style(ui.Style {
+        font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
+        opacity: 0.4, color: .Some(ink(BONE, 0.75)), bg: .Some(ink(SOLID, 1.0))
+    })
+}
+
 priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
     v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: buttons } }) { mut v =>
@@ -164,9 +173,16 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     }
     v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 10.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
         if a.reading {
-            v.text("progress", tr(a, "正在扫描文件夹…    ${fixed(a.took.to_f64(), 1)} 秒", "Scanning folders…    ${fixed(a.took.to_f64(), 1)} s"), font(mut v, 13.0, ui.FACE_MEDIUM, 0.68))
+            let progress = tr(a, "扫描中 · ${count_text(a.disk.files)} 个文件 · ${count_text(a.disk.folders)} 个文件夹 · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} 秒", "Scanning · ${count_text(a.disk.files)} files · ${count_text(a.disk.folders)} folders · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} s")
+            let room = std.num.max(w - 112.0, 120.0)
+            v.text("progress", fit(mut v, progress, room, ui.Font.sized(13.0, ui.FACE_MEDIUM), .Middle), font(mut v, 13.0, ui.FACE_MEDIUM, 0.68))
+            v.space()
+            let label = if a.cancel_pending { tr(a, "正在取消…", "Cancelling…") } else { tr(a, "取消扫描", "Cancel scan") }
+            v.button_box("cancelScan", label, .Fixed(if a.chinese { 78.0 } else { 96.0 }), .Fixed(26.0), control_off(mut v, false, a.cancel_pending), .CancelScan)
             return
         }
+        let pick_w: f32 = if a.chinese { 96.0 } else { 112.0 }
+        v.button_box("pickFolder", tr(a, "选择文件夹…", "Choose folder…"), .Fixed(pick_w), .Fixed(26.0), control_off(mut v, a.picking, a.busy), .PickFolder)
         if !a.drives.is_empty() {
             v.row("drives", ui.Box { gap: 4.0, align: .Center }) { mut v =>
                 for i in 0..a.drives.len() {
@@ -178,7 +194,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
         if a.browse {
-            v.text("browsehint", tr(a, "点击文件夹进入 · 点击文件查看 · Ctrl+点击文件夹可移至回收站", "Click a folder to open · files to inspect · Ctrl+click a folder for Trash"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
+            v.text("browsehint", tr(a, "点击文件夹进入 · Ctrl+点击可移至回收站", "Click folders to open · Ctrl+click for Trash"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
             return
         }
         let search = v.style(ui.Style {
@@ -187,7 +203,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             radius: 8.0, pad: ui.Insets.xy(11.0, 6.0), caret_ink: .Some(ink(0xff988a, 1.0))
         })
         let placeholder = if a.filters.trees { tr(a, "搜索工作树路径", "Search worktree paths") } else if w < 600.0 { tr(a, "搜索路径或类型", "Search paths or types") } else { tr(a, "搜索清理路径或类别", "Search cleanup paths or categories") }
-        v.field("query", placeholder, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - 287.0, 372.0)), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
+        v.field("query", placeholder, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.max(std.num.min(w - 297.0 - pick_w, 372.0), 120.0)), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
         if a.filters.active() || a.matches_only {
             v.button_box("reset", tr(a, "重置", "Reset"), .Fixed(58.0), .Fixed(30.0), control(mut v, false), .ResetFilters)
         }
@@ -395,6 +411,41 @@ priv fn path_text(a: App, node: u32) -> str {
     } else { "${a.place}$below" }
 }
 
+/// The Recycle Bin's contents and the two actions that finish the cleanup loop.
+priv fn trash_bar(a: App, mut v: ui.View<Msg>, w: f32) {
+    let off = a.busy || a.reading
+    v.col("trashBar", ui.Box { w: .Fixed(w), h: .Fixed(46.0), gap: 4.0 }) { mut v =>
+        if a.empty_armed {
+            let ask = tr(a, "清空回收站？将永久删除 ${count_text(a.trash_items)} 项（${size_text(a.trash_bytes)}），无法恢复。", "Empty Recycle Bin? ${count_text(a.trash_items)} items (${size_text(a.trash_bytes)}) will be permanently deleted.")
+            v.text("trashAsk", fit(mut v, ask, w, ui.Font.sized(11.5, ui.FACE_MEDIUM), .Middle), font(mut v, 11.5, ui.FACE_MEDIUM, 0.88))
+            v.row("trashConfirm", ui.Box { w: .Fixed(w), gap: 6.0, h: .Fixed(26.0) }) { mut v =>
+                let cancel_w = 60.0
+                let red = v.style(ui.Style {
+                    font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
+                    color: .Some(ink(BONE, 1.0)), bg: .Some(ink(FRESH, 1.0)), hover_bg: .Some(ink(0xec2a40, 1.0))
+                })
+                v.button_box("cancelEmpty", tr(a, "取消", "Cancel"), .Fixed(cancel_w), .Fixed(26.0), control(mut v, false), .CancelEmptyTrash)
+                v.button_box("confirmEmpty", tr(a, "确认清空", "Empty now"), .Fixed(w - cancel_w - 6.0), .Fixed(26.0), red, .ConfirmEmptyTrash)
+            }
+        } else {
+            let info = if a.trash_items == 0 { tr(a, "回收站为空", "Recycle Bin is empty") }
+                else { tr(a, "回收站 ${size_text(a.trash_bytes)} · ${count_text(a.trash_items)} 项", "Recycle Bin ${size_text(a.trash_bytes)} · ${count_text(a.trash_items)} items") }
+            v.text("trashInfo", fit(mut v, info, w, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Middle), font(mut v, 12.0, ui.FACE_MEDIUM, 0.76))
+            v.row("trashButtons", ui.Box { w: .Fixed(w), gap: 6.0, h: .Fixed(26.0) }) { mut v =>
+                let open_w: f32 = if a.chinese { 92.0 } else { 112.0 }
+                let quiet = control_off(mut v, false, off)
+                let empty = v.style(ui.Style {
+                    font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
+                    opacity: if off || a.trash_items == 0 { 0.4 } else { 1.0 }, color: .Some(ink(BONE, 0.92)), hover_color: .Some(ink(BONE, 1.0))
+                    bg: .Some(ink(SOLID, 1.0)), hover_bg: .Some(ink(LIFTED, 1.0))
+                })
+                v.button_box("openTrash", tr(a, "打开回收站", "Open Recycle Bin"), .Fixed(open_w), .Fixed(26.0), quiet, .OpenTrash)
+                v.button_box("emptyTrash", tr(a, "清空回收站", "Empty Trash"), .Fixed(w - open_w - 6.0), .Fixed(26.0), empty, .AskEmptyTrash)
+            }
+        }
+    }
+}
+
 priv fn panel(a: App, mut v: ui.View<Msg>) {
     let inner = PANEL_W - 44.0
     v.col("panel", ui.Box { w: .Fixed(PANEL_W), h: .Fill, pad: ui.Insets { left: 22.0, top: 18.0, right: 22.0, bottom: 18.0 } }) { mut v =>
@@ -423,7 +474,9 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
         }
         v.spacer("s0", .Fill, .Fixed(8.0))
         tube(a, d, mut v, inner)
-        v.spacer("s1", .Fill, .Fixed(14.0))
+        v.spacer("sb", .Fill, .Fixed(8.0))
+        trash_bar(a, mut v, inner)
+        v.spacer("s1", .Fill, .Fixed(10.0))
         if a.reading {
             v.scroll("scanKinds", ui.Box { w: .Fixed(inner), h: .Fill }) { mut v => kinds(a, d, mut v, inner) }
             return
@@ -535,7 +588,6 @@ priv fn browse_panel(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
         v.row("pager", ui.Box { w: .Fixed(w), align: .Center, gap: 6.0, h: .Fixed(26.0) }) { mut v =>
             let pages = (n + rows - 1) / rows
             if a.page > 0 { v.button_box("prev", "‹", .Fixed(28.0), .Fixed(24.0), control(mut v, false), .Page(false)) }
-            let room = if a.page > 0 && a.page + 1 < pages { w - 70.0 } else { w - 36.0 }
             v.text("range", tr(a, "第 ${a.page + 1} / $pages 页", "Page ${a.page + 1} of $pages"), font(mut v, 11.5, ui.FACE_MEDIUM, 0.62))
             v.space()
             if a.page + 1 < pages { v.button_box("next", "›", .Fixed(28.0), .Fixed(24.0), control(mut v, false), .Page(true)) }
@@ -640,7 +692,7 @@ priv fn kinds_of(a: App, d: Disk) -> Vec<Kind> {
 }
 
 /// How many kinds fit above the list or the card.
-priv fn kind_room(a: App) -> u64 { std.num.max((a.h - (if a.flow.open { 465.0 } else { 431.0 }) - (if a.picked.is_some() { 210.0 } else { 38.0 + a.page_size().to_f32() * 36.0 })) / 33.0, 1.0).to_u64() }
+priv fn kind_room(a: App) -> u64 { std.num.max((a.h - (if a.flow.open { 517.0 } else { 483.0 }) - (if a.picked.is_some() { 210.0 } else { 38.0 + a.page_size().to_f32() * 36.0 })) / 33.0, 1.0).to_u64() }
 
 /// One row per kind. The red behind the row is its share of the largest kind.
 priv fn kinds(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {

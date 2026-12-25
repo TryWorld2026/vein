@@ -14,13 +14,14 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
+    PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -35,6 +36,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 pub struct App {
     /// How to name the folder that is read, and whether it is the whole disk.
     place: str
+    home: str = ""
     whole: bool = false
     /// Show the whole disk: space by type and largest files, with cleanup one tab away.
     browse: bool = true
@@ -92,10 +94,52 @@ pub struct App {
     copy_path: Option<str> = .None
     big_files: Vec<u32> = []
     jobs: Vec<Job> = []
+    /// A folder picker is open; the next turn reads its choice.
+    picking: bool = false
+    /// The user asked to stop the scan; the reader stops at its next check.
+    cancel_pending: bool = false
+    /// What the Recycle Bin holds, refreshed after moves and when the window opens.
+    trash_bytes: u64 = 0
+    trash_items: u64 = 0
+    trash_dirty: bool = true
+    /// The next press of Empty Trash permanently empties it.
+    empty_armed: bool = false
+    /// The language or the folder changed; write settings at the end of the turn.
+    save_requested: bool = false
+}
+
+/// The choices that survive a restart.
+pub fn App.settings(a: App) -> Settings {
+    Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32() }
+}
+
+/// Opens a folder chosen by the picker or dropped on the window.
+pub fn App.open_root(mut a: App, raw: str) {
+    if a.busy || a.reading { return }
+    let path = std.text.replace(raw, "\\", "/")
+    let root = if path.len() > 3 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path }
+    if root == "" || root == a.disk.root { return }
+    a.whole = root == "/" || (root.len() == 3 && root.ends_with(":/"))
+    a.place = if a.home != "" { short_place(root.clone(), a.home.clone()) } else { root.clone() }
+    a.space = Space {}
+    a.disk.root = root.clone()
+    a.begin_scan(root)
+    a.save_requested = true
+}
+
+/// The folder picker closed: `code` is 0 for a choice, -1 for Cancel, anything else an error.
+pub fn App.folder_picked(mut a: App, code: i32, path: str) {
+    a.picking = false
+    if code == -1 { return }
+    if code != 0 {
+        a.note = tr(a, "无法打开文件夹选择器（错误 $code）", "Could not open the folder picker (error $code)")
+        return
+    }
+    if path != "" { a.open_root(path) }
 }
 
 /// How many rows of the overall largest files fit in the browse panel.
-pub fn browse_rows(a: App) -> u64 { std.num.clamp((a.h - 610.0) / 34.0, 2.0, 10.0).to_u64() }
+pub fn browse_rows(a: App) -> u64 { std.num.clamp((a.h - 662.0) / 34.0, 2.0, 10.0).to_u64() }
 
 pub fn App.map_size(a: App) -> (f32, f32) {
     (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
@@ -167,6 +211,10 @@ pub fn App.item(a: App) -> Option<Item> {
 /// More of the disk was merged, or, with `reading` false, all of it.
 pub fn App.grew(mut a: App, reading: bool) {
     if reading { a.stale += 0.0001; return }
+    if a.cancel_pending {
+        a.cancel_pending = false
+        a.note = tr(a, "已取消扫描，显示已找到的部分。", "Scan cancelled. Showing what was found.")
+    }
     a.reading = false
     a.busy = false
     a.stale = 0.0
@@ -214,6 +262,7 @@ pub fn App.take(mut a: App, move done: Done) {
             }
             let bytes = a.disk.bytes(node)
             a.disk.remove(node)
+            a.trash_dirty = true
             a.note = tr(a, "${size_text(bytes)} 已在回收站。清空回收站即可释放空间。", "${size_text(bytes)} is in the Trash. Empty it to free the space.")
             let removed: Vec<u32> = [node]
             a.after_trash(removed, bytes)
@@ -223,9 +272,21 @@ pub fn App.take(mut a: App, move done: Done) {
             a.needs_admin = false
             a.note = if message == "explorer-failed" {
                 tr(a, "无法打开资源管理器窗口。", "Could not open File Explorer.")
+            } else if message == "recycle-open-failed" {
+                tr(a, "无法打开回收站。", "Could not open the Recycle Bin.")
             } else { move message }
         }
         .Opened => { a.busy = false }
+        .TrashEmptied { code } => {
+            a.busy = false
+            a.trash_dirty = true
+            a.empty_armed = false
+            a.note = if code == 0 {
+                tr(a, "回收站已清空，空间已释放。", "Recycle Bin emptied. The space is free.")
+            } else {
+                tr(a, "无法清空回收站（错误 $code）。", "Could not empty the Recycle Bin (error $code).")
+            }
+        }
         .Elevated { code } => {
             a.busy = false
             if code == 0 {
@@ -297,7 +358,7 @@ fn App.collect_results(mut a: App) {
 }
 
 fn App.page_size(a: App) -> u64 {
-    std.num.clamp(std.num.max((a.h - 540.0) / 36.0, 3.0).to_u64(), 3u64, 7u64)
+    std.num.clamp(std.num.max((a.h - 592.0) / 36.0, 3.0).to_u64(), 3u64, 7u64)
 }
 
 /// Moves the map to `node`, a folder inside or around the current one.
@@ -358,7 +419,7 @@ pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
     if a.busy {
         match msg {
-            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk => {}
+            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan => {}
             _ => return,
         }
     }
@@ -374,7 +435,38 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
     }
     match msg {
-        .Lang => { a.chinese = !a.chinese; a.note = ""; a.needs_admin = false }
+        .Lang => { a.chinese = !a.chinese; a.note = ""; a.needs_admin = false; a.save_requested = true }
+        .PickFolder => {
+            if a.busy || a.reading { return }
+            a.picking = true
+            a.empty_armed = false
+            a.note = ""
+            a.needs_admin = false
+        }
+        .CancelScan => {
+            if !a.reading || a.cancel_pending { return }
+            a.cancel_pending = true
+            a.note = tr(a, "正在取消扫描…", "Cancelling scan…")
+        }
+        .AskEmptyTrash => {
+            if a.busy || a.reading || a.trash_items == 0 { return }
+            a.empty_armed = true
+            a.note = ""
+        }
+        .CancelEmptyTrash => { a.empty_armed = false }
+        .ConfirmEmptyTrash => {
+            if a.busy || a.reading || !a.empty_armed || a.trash_items == 0 { return }
+            a.empty_armed = false
+            a.busy = true
+            a.note = tr(a, "正在清空回收站…", "Emptying the Recycle Bin…")
+            a.jobs.push(.EmptyTrash)
+        }
+        .OpenTrash => {
+            if a.busy { return }
+            a.busy = true
+            a.note = ""
+            a.jobs.push(.OpenTrash)
+        }
         .Browse => {
             if a.reading || a.browse { return }
             a.browse = true
@@ -639,6 +731,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.space = Space {}
             a.disk.root = path.clone()
             a.begin_scan(path)
+            a.save_requested = true
         }
     }
 }
@@ -652,6 +745,9 @@ fn App.begin_scan(mut a: App, root: str) {
     a.disk = Disk.new(root, a.disk.now)
     a.focus = 0
     a.armed = false
+    a.empty_armed = false
+    a.cancel_pending = false
+    a.picking = false
     a.note = ""
     a.needs_admin = false
     a.shown = 0.0
