@@ -19,7 +19,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Blood 0.0.22
         shell: pwsh
@@ -96,7 +96,7 @@ jobs:
         run: ./vein.exe . --time
 
       - name: Upload executable artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vein-windows-x64
           path: |
@@ -107,7 +107,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload installer artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vein-setup-windows-x64
           path: |
@@ -123,7 +123,7 @@ jobs:
       contents: write
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: vein-*
           path: release-assets
