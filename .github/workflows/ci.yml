@@ -99,6 +99,7 @@ jobs:
             vein.exe
             LICENSE
             THIRD_PARTY_NOTICES.md
+            CODE_SIGNING.md
           if-no-files-found: error
 
       - name: Upload installer artifacts
@@ -139,12 +140,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          {
+            gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f "tag_name=${GITHUB_REF_NAME}" \
+              -f "target_commitish=${GITHUB_SHA}" \
+              --jq .body
+            cat <<EOF
+
+          ---
+
+          ## Code signing policy
+
+          Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+          Team roles, signing scope, and privacy policy: https://github.com/${GITHUB_REPOSITORY}/blob/main/CODE_SIGNING.md
+          EOF
+          } > release-notes.md
           gh release create "${GITHUB_REF_NAME}" \
             release-assets/vein.exe \
             release-assets/Vein-Setup-*.exe \
             release-assets/SHA256SUMS.txt \
             release-assets/LICENSE \
             release-assets/THIRD_PARTY_NOTICES.md \
+            release-assets/CODE_SIGNING.md \
             --repo "${GITHUB_REPOSITORY}" \
             --title "盘脉 Vein ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            --notes-file release-notes.md

@@ -20,7 +20,15 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 (Get-FileHash .\Vein-Setup-0.1.7.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前构建没有代码签名，首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。正式签名计划会在获得开源签名支持后补齐。
+当前 v0.1.7 构建尚未签名，首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名申请与政策见 [Code signing policy](CODE_SIGNING.md)。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **签名范围、来源与验证**：[CODE_SIGNING.md](CODE_SIGNING.md)
+- **Team roles**：Authors / Reviewers / Approvers 均为 [@TryWorld2026](https://github.com/TryWorld2026)
+- **Privacy policy**：Vein 不收集、不上传遥测或使用数据；仅当用户主动触发 Git worktree 在线检查且本机有 `gh` 时，才通过本地 `gh` 查询 GitHub PR 状态。This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## 截图
 
@@ -178,6 +186,7 @@ vein/
 ├── recycle_win.c       回收站 C shim（IFileOperation + 长路径 PIDL 行走，blood_vein_recycle；权限预检与 UAC 重开 blood_vein_elevate_reopen）与固定盘枚举（blood_vein_fixed_drives）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
+├── CODE_SIGNING.md     代码签名政策、团队角色与隐私说明
 ├── vein_tests.blood    48 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
@@ -189,6 +198,7 @@ vein/
 
 - [docs/windows-feasibility.md](docs/windows-feasibility.md) — 原版深度分析与 Windows 移植可行性
 - [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单、下次同步步骤
+- [CODE_SIGNING.md](CODE_SIGNING.md) — Code signing policy、SignPath 签名范围与验证方式
 
 ## 已知限制
 
