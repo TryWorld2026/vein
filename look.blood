@@ -361,13 +361,13 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             v.text("trace", fit(mut v, hint, w - 334.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Front), font(mut v, 12.0, ui.FACE_MEDIUM, 0.86))
             return
         }
-            let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "红色表示可被工具重新构建或下载的内容。", "Red is what your tools can build or download again.") }
+            let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "清理：只看 15 类可重建内容 · 红色表示可清理占比", "Cleanup: 15 rebuildable kinds only; red is the cleanable share") }
         let right = if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
         // Describe the same target that a click opens.
-        if a.browse { left = tr(a, "点击文件夹进入 · Ctrl+点击选择文件夹 · 红色是可清理的部分", "Click folders to open · Ctrl+click to select a folder; red is what can be cleared") }
-        else if a.filters.trees { left = tr(a, "工作树体积包含源文件，请逐个检查。", "Worktree sizes include source files. Review each one.") }
-        else if a.matches_only { left = tr(a, "面积表示匹配文件夹的大小", "Area shows matching folder sizes") }
-        else if a.filters.active() { left = tr(a, "红色标出匹配项在完整文件夹中的占比", "Red shows matches in the full folder") }
+        if a.browse { left = tr(a, "浏览：显示全部文件 · 点击文件夹进入 · Ctrl+点击可移除 · 红色只是可清理占比", "Browse: all files · click folders to open · Ctrl+click to remove; red is just cleanable share") }
+        else if a.filters.trees { left = tr(a, "树：只读检查 Git worktree 分支与 PR · 不会移动文件", "Trees: read-only Git worktree and PR check · no files are moved") }
+        else if a.matches_only { left = tr(a, "清理：面积表示匹配文件夹的大小", "Cleanup: area shows matching folder sizes") }
+        else if a.filters.active() { left = tr(a, "清理：红色标出匹配项在完整文件夹中的占比", "Cleanup: red shows matches in the full folder") }
         if a.mouse is .Some(at) {
             if a.target(at.0, at.1) is .Some(i) {
                 let node = a.cells[i].node
