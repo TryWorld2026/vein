@@ -266,7 +266,12 @@ int blood_vein_recycle_bin_info(uint64_t *bytes, uint64_t *items) {
 // Empties every drive's Recycle Bin without asking again: the window already confirmed.
 // Returns S_OK (0) or an HRESULT error.
 int blood_vein_empty_recycle_bin(void) {
-    return (int)SHEmptyRecycleBinW(NULL, NULL, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+    HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    int uninit = SUCCEEDED(init);
+    if (FAILED(init) && init != RPC_E_CHANGED_MODE) return (int)init;
+    HRESULT hr = SHEmptyRecycleBinW(NULL, NULL, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND);
+    if (uninit) CoUninitialize();
+    return (int)hr;
 }
 
 // Opens the Recycle Bin in Explorer. Returns 0 on success.

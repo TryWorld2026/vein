@@ -309,8 +309,12 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
                 let units: [u16] = std.buf.slice_mut<u16>(mut wide, 0, 1024)
                 let path = std.text.replace(std.utf16.utf16_to_utf8_lossy(units[0..n.to_u64()]), "\\", "/")
                 let root = windows_root(path, "C:/")
-                if is_dir(root) { app.open_root(root); scene.invalidate() }
-                else { app.note = tr(app, "只能拖入文件夹。", "Drop a folder, not a file.") }
+                if !is_dir(root) {
+                    app.note = tr(app, "只能拖入文件夹。", "Drop a folder, not a file.")
+                } else {
+                    app.open_root(root)
+                }
+                scene.invalidate()
             }
         }
         if app.save_requested {
@@ -321,10 +325,18 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
             let bytes: u64 = 0
             let items: u64 = 0
             let code = RecycleHost.bin_info(mut bytes, mut items)
-            if code == 0 { app.trash_bytes = bytes; app.trash_items = items }
+            if code == 0 {
+                app.trash_bytes = bytes
+                app.trash_items = items
+                app.trash_known = true
+            } else {
+                app.trash_known = false
+                app.trash_items = 0
+                app.trash_bytes = 0
+            }
             app.space = space_of(app.disk.root.clone())
             app.trash_dirty = false
-            if app.trash_items == 0 { app.empty_armed = false }
+            if !app.trash_known || app.trash_items == 0 { app.empty_armed = false }
             scene.invalidate()
         }
         let again = false

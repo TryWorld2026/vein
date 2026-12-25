@@ -1059,6 +1059,13 @@ test "the folder picker and opened folders change the root safely" {
     assert !a.reading && !a.save_requested && a.jobs.len() == 1
     a.act(.PickFolder)
     assert a.picking
+    a.folder_picked(-1, "")
+    a.jobs.clear()
+    a.open_root("C:/Next")
+    assert a.reading && a.disk.root == "C:/Next" && a.save_requested
+    a.open_root("C:/Later")
+    assert a.reading && a.disk.root == "C:/Later"
+    a.folder_picked(1223, "")
 }
 
 test "the Recycle Bin strip arms, empties and refreshes its totals" {
@@ -1067,6 +1074,9 @@ test "the Recycle Bin strip arms, empties and refreshes its totals" {
     assert !a.empty_armed
     a.trash_items = 2
     a.trash_bytes = 4096
+    a.act(.AskEmptyTrash)
+    assert !a.empty_armed
+    a.trash_known = true
     a.act(.AskEmptyTrash)
     assert a.empty_armed
     a.act(.CancelEmptyTrash)

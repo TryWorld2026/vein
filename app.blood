@@ -102,6 +102,8 @@ pub struct App {
     trash_bytes: u64 = 0
     trash_items: u64 = 0
     trash_dirty: bool = true
+    /// The last Recycle Bin query succeeded; false means its contents are unknown.
+    trash_known: bool = false
     /// The next press of Empty Trash permanently empties it.
     empty_armed: bool = false
     /// The language or the folder changed; write settings at the end of the turn.
@@ -115,7 +117,10 @@ pub fn App.settings(a: App) -> Settings {
 
 /// Opens a folder chosen by the picker or dropped on the window.
 pub fn App.open_root(mut a: App, raw: str) {
-    if a.busy || a.reading { return }
+    if a.busy && !a.reading {
+        a.note = tr(a, "当前操作完成后才能切换文件夹。", "Wait for the current action to finish before changing folders.")
+        return
+    }
     let path = std.text.replace(raw, "\\", "/")
     let root = if path.len() > 3 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path }
     if root == "" || root == a.disk.root { return }
@@ -449,13 +454,13 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.note = tr(a, "正在取消扫描…", "Cancelling scan…")
         }
         .AskEmptyTrash => {
-            if a.busy || a.reading || a.trash_items == 0 { return }
+            if a.busy || a.reading || !a.trash_known || a.trash_items == 0 { return }
             a.empty_armed = true
             a.note = ""
         }
         .CancelEmptyTrash => { a.empty_armed = false }
         .ConfirmEmptyTrash => {
-            if a.busy || a.reading || !a.empty_armed || a.trash_items == 0 { return }
+            if a.busy || a.reading || !a.empty_armed || !a.trash_known || a.trash_items == 0 { return }
             a.empty_armed = false
             a.busy = true
             a.note = tr(a, "正在清空回收站…", "Emptying the Recycle Bin…")

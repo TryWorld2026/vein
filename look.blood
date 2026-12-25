@@ -171,7 +171,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
         if !a.busy { v.button_box("scan", tr(a, "重扫", "Rescan"), .Fixed(72.0), .Fixed(26.0), control(mut v, false), .Rescan) }
         v.button_box("lang", if a.chinese { "EN" } else { "中文" }, .Fixed(44.0), .Fixed(26.0), control(mut v, false), .Lang)
     }
-    v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 10.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+    v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 6.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
         if a.reading {
             let progress = tr(a, "扫描中 · ${count_text(a.disk.files)} 个文件 · ${count_text(a.disk.folders)} 个文件夹 · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} 秒", "Scanning · ${count_text(a.disk.files)} files · ${count_text(a.disk.folders)} folders · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} s")
             let room = std.num.max(w - 112.0, 120.0)
@@ -181,7 +181,11 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             v.button_box("cancelScan", label, .Fixed(if a.chinese { 78.0 } else { 96.0 }), .Fixed(26.0), control_off(mut v, false, a.cancel_pending), .CancelScan)
             return
         }
-        let pick_w: f32 = if a.chinese { 96.0 } else { 112.0 }
+        let pick_w: f32 = if a.chinese { 88.0 } else { 104.0 }
+        let drives_w: f32 = if a.drives.is_empty() { 0.0 } else { let n = a.drives.len().to_f32(); n * 38.0 + (n - 1.0) * 4.0 }
+        let reset_on = a.filters.active() || a.matches_only
+        let reset_w: f32 = if reset_on { 58.0 } else { 0.0 }
+        let layout_w: f32 = 170.0
         v.button_box("pickFolder", tr(a, "选择文件夹…", "Choose folder…"), .Fixed(pick_w), .Fixed(26.0), control_off(mut v, a.picking, a.busy), .PickFolder)
         if !a.drives.is_empty() {
             v.row("drives", ui.Box { gap: 4.0, align: .Center }) { mut v =>
@@ -189,12 +193,15 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
                     let dr = a.drives[i]
                     let short: str = if dr.len() >= 2 { dr[0..2].clone() } else { dr.clone() }
                     let on = a.disk.root.starts_with(dr)
-                    v.button_box("drive$i", short, .Fixed(38.0), .Fixed(26.0), control(mut v, on), .Drive(dr.clone()))
+                    v.button_box("drive$i", short, .Fixed(38.0), .Fixed(26.0), control_off(mut v, on, a.busy), .Drive(dr.clone()))
                 }
             }
         }
         if a.browse {
-            v.text("browsehint", tr(a, "点击文件夹进入 · Ctrl+点击可移至回收站", "Click folders to open · Ctrl+click for Trash"), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
+            let hint = tr(a, "点击文件夹进入 · Ctrl+点击可移至回收站", "Click folders to open · Ctrl+click for Trash")
+            let used: f32 = pick_w + (if a.drives.is_empty() { 0.0 } else { 6.0 + drives_w }) + 6.0
+            let room = std.num.max(w - used, 80.0)
+            v.text("browsehint", fit(mut v, hint, room, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), font(mut v, 12.5, ui.FACE_MEDIUM, 0.6))
             return
         }
         let search = v.style(ui.Style {
@@ -203,15 +210,17 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             radius: 8.0, pad: ui.Insets.xy(11.0, 6.0), caret_ink: .Some(ink(0xff988a, 1.0))
         })
         let placeholder = if a.filters.trees { tr(a, "搜索工作树路径", "Search worktree paths") } else if w < 600.0 { tr(a, "搜索路径或类型", "Search paths or types") } else { tr(a, "搜索清理路径或类别", "Search cleanup paths or categories") }
-        v.field("query", placeholder, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.max(std.num.min(w - 297.0 - pick_w, 372.0), 120.0)), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
-        if a.filters.active() || a.matches_only {
-            v.button_box("reset", tr(a, "重置", "Reset"), .Fixed(58.0), .Fixed(30.0), control(mut v, false), .ResetFilters)
+        let kids: f32 = 4.0 + (if a.drives.is_empty() { 0.0 } else { 1.0 }) + (if reset_on { 1.0 } else { 0.0 })
+        let field_w = std.num.clamp(w - pick_w - drives_w - reset_w - layout_w - (kids - 1.0) * 6.0, 60.0, 372.0)
+        v.field("query", placeholder, a.filters.query, ui.FieldSpec { w: .Fixed(field_w), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
+        if reset_on {
+            v.button_box("reset", tr(a, "重置", "Reset"), .Fixed(reset_w), .Fixed(30.0), control(mut v, false), .ResetFilters)
         }
         v.space()
-        v.row("layout", ui.Box { w: .Fixed(190.0), style: v.style(ui.Style { bg: .Some(ink(SOLID, 1.0)), radius: 8.0, pad: ui.Insets.all(3.0) }) }) { mut v =>
+        v.row("layout", ui.Box { w: .Fixed(layout_w), style: v.style(ui.Style { bg: .Some(ink(SOLID, 1.0)), radius: 8.0, pad: ui.Insets.all(3.0) }) }) { mut v =>
             for mode in [false, true] {
                 let name = if mode { tr(a, "仅匹配", "Matches only") } else { tr(a, "全部文件", "All files") }
-                v.button_box(name, name, .Fixed(if mode { 104.0 } else { 80.0 }), .Fixed(26.0), control(mut v, a.matches_only == mode), .Layout(mode))
+                v.button_box(name, name, .Fixed(if mode { 88.0 } else { 76.0 }), .Fixed(26.0), control(mut v, a.matches_only == mode), .Layout(mode))
             }
         }
     }
@@ -384,6 +393,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
         else if a.filters.trees { left = tr(a, "树：只读检查 Git worktree 分支与 PR · 不会移动文件", "Trees: read-only Git worktree and PR check · no files are moved") }
         else if a.matches_only { left = tr(a, "清理：面积表示匹配文件夹的大小", "Cleanup: area shows matching folder sizes") }
         else if a.filters.active() { left = tr(a, "清理：红色标出匹配项在完整文件夹中的占比", "Cleanup: red shows matches in the full folder") }
+        if a.reading && a.note != "" { left = a.note.clone() }
         if a.mouse is .Some(at) {
             if a.target(at.0, at.1) is .Some(i) {
                 let node = a.cells[i].node
@@ -428,7 +438,9 @@ priv fn trash_bar(a: App, mut v: ui.View<Msg>, w: f32) {
                 v.button_box("confirmEmpty", tr(a, "确认清空", "Empty now"), .Fixed(w - cancel_w - 6.0), .Fixed(26.0), red, .ConfirmEmptyTrash)
             }
         } else {
-            let info = if a.trash_items == 0 { tr(a, "回收站为空", "Recycle Bin is empty") }
+            let info = if a.trash_dirty && !a.trash_known { tr(a, "正在读取回收站…", "Reading Recycle Bin…") }
+                else if !a.trash_known { tr(a, "无法读取回收站", "Could not read Recycle Bin") }
+                else if a.trash_items == 0 { tr(a, "回收站为空", "Recycle Bin is empty") }
                 else { tr(a, "回收站 ${size_text(a.trash_bytes)} · ${count_text(a.trash_items)} 项", "Recycle Bin ${size_text(a.trash_bytes)} · ${count_text(a.trash_items)} items") }
             v.text("trashInfo", fit(mut v, info, w, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Middle), font(mut v, 12.0, ui.FACE_MEDIUM, 0.76))
             v.row("trashButtons", ui.Box { w: .Fixed(w), gap: 6.0, h: .Fixed(26.0) }) { mut v =>
@@ -436,7 +448,7 @@ priv fn trash_bar(a: App, mut v: ui.View<Msg>, w: f32) {
                 let quiet = control_off(mut v, false, off)
                 let empty = v.style(ui.Style {
                     font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
-                    opacity: if off || a.trash_items == 0 { 0.4 } else { 1.0 }, color: .Some(ink(BONE, 0.92)), hover_color: .Some(ink(BONE, 1.0))
+                    opacity: if off || !a.trash_known || a.trash_items == 0 { 0.4 } else { 1.0 }, color: .Some(ink(BONE, 0.92)), hover_color: .Some(ink(BONE, 1.0))
                     bg: .Some(ink(SOLID, 1.0)), hover_bg: .Some(ink(LIFTED, 1.0))
                 })
                 v.button_box("openTrash", tr(a, "打开回收站", "Open Recycle Bin"), .Fixed(open_w), .Fixed(26.0), quiet, .OpenTrash)
