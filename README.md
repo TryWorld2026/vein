@@ -1,5 +1,12 @@
 # 盘脉 · Vein
 
+[![CI](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/TryWorld2026/vein)](https://github.com/TryWorld2026/vein/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#环境要求)
+
+**Vein (盘脉)** is a native Windows disk-space visualizer and cleanup tool written in [Blood](https://github.com/anomalyco/blood) and ported from [Leech](https://github.com/cyriltovena/leech). It scans with Win32 APIs, renders a treemap and 3D flow view with Direct3D 12, and moves selected items to the Recycle Bin after folder-identity verification. Documentation is primarily in Chinese; the UI can be switched to English with the top-bar `EN` toggle or `VEIN_LANG=en`.
+
 Windows 平台的磁盘空间可视化与清理工具，以 [Leech](https://github.com/cyriltovena/leech)（macOS · Blood + Metal）为基准实现，使用 [Blood](https://github.com/anomalyco/blood) 编写。
 
 - 仓库：<https://github.com/TryWorld2026/vein>
@@ -190,7 +197,12 @@ vein/
 ├── vein_tests.blood    48 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
-├── docs/               windows-feasibility.md（原版分析与移植可行性）、upstream.md（上游基线与同步步骤）、screenshots/
+├── docs/               windows-feasibility.md、upstream.md、screenshots/
+├── .github/            CI、Issue / PR 模板、CODEOWNERS 与 Dependabot
+├── CONTRIBUTING.md     开发环境、提交规范与审查流程
+├── CODE_OF_CONDUCT.md  Contributor Covenant 2.1 行为准则
+├── SECURITY.md         漏洞报告渠道、支持版本与安全边界
+├── CHANGELOG.md        版本变更记录
 └── third_party/blood/  vendored Blood pkg/ui 与依赖（含本地 Windows 材质补丁，见 docs/upstream.md）
 ```
 
@@ -199,6 +211,10 @@ vein/
 - [docs/windows-feasibility.md](docs/windows-feasibility.md) — 原版深度分析与 Windows 移植可行性
 - [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单、下次同步步骤
 - [CODE_SIGNING.md](CODE_SIGNING.md) — Code signing policy、SignPath 签名范围与验证方式
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境、测试要求、提交规范与审查流程
+- [SECURITY.md](SECURITY.md) — 漏洞报告渠道、支持版本与安全边界
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — 社区行为准则
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 
 ## 已知限制
 
@@ -211,6 +227,16 @@ vein/
 - 界面交互测试目前为 `vein_tests.blood` 48 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
+
+## 参与贡献
+
+欢迎提交 Bug、功能建议与 Pull Request：
+
+- 开发环境、测试要求与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)
+- 社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 安全问题请勿公开提交 Issue，按 [SECURITY.md](SECURITY.md) 私下报告
+- 用户可见变更见 [CHANGELOG.md](CHANGELOG.md)
+- 提交 Issue 时会自动显示 Bug 报告 / 功能建议模板；提交 PR 时请填写模板中的验证与安全检查项
 
 ## 许可
 

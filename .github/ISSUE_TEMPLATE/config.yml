@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 报告安全漏洞（私密）
+    url: https://github.com/TryWorld2026/vein/security/advisories/new
+    about: 请勿在公开 Issue 中披露安全漏洞；通过 GitHub 私密漏洞报告联系维护者。
+  - name: 参与贡献指南
+    url: https://github.com/TryWorld2026/vein/blob/main/CONTRIBUTING.md
+    about: 开发环境、构建测试、提交规范与审查流程。
