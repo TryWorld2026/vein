@@ -155,7 +155,7 @@ jobs:
 
           ## Code signing policy
 
-          Current release builds are unsigned (the SignPath Foundation application was not approved). Verify downloads with `SHA256SUMS.txt`. Signing status, build provenance, and privacy policy: https://github.com/${GITHUB_REPOSITORY}/blob/main/CODE_SIGNING.md
+          Current release builds are unsigned (the SignPath Foundation application was not approved). Verify downloads with SHA256SUMS.txt. Signing status, build provenance, and privacy policy: https://github.com/${GITHUB_REPOSITORY}/blob/main/CODE_SIGNING.md
           EOF
           } > release-notes.md
           gh release create "${GITHUB_REF_NAME}" \
