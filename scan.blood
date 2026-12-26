@@ -9,7 +9,6 @@ priv const BIG_FILE: u64 = 1_000_000
 /// More threads than this wait for each other in the file system instead of reading.
 priv const MAX_WORKERS: u64 = 16
 
-@derive(Copy)
 @repr(C)
 priv struct WinDirBuf { bytes: [u8; 65_536] }
 
