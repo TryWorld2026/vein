@@ -1,0 +1,51 @@
+/// Small diagnostic log at `%LOCALAPPDATA%\Vein\logs\vein.log`. Appends one line per event and
+/// rotates to `vein.log.old` past 512 KiB. Logging never raises: a failure to log must not change
+/// the action being logged.
+namespace vein
+
+priv const LOG_MAX: u64 = 524_288
+
+fn log_dir() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("LOCALAPPDATA") ?? std.sys.Env.var("APPDATA") ?? std.sys.Env.var("USERPROFILE") ?? "C:/"
+    let clean = std.text.replace(base, "\\", "/")
+    if clean.ends_with("/") { "${clean}Vein/logs" } else { "$clean/Vein/logs" }
+}
+
+pub fn log_path() -> str needs { std.sys.Env } { "${log_dir()}/vein.log" }
+
+/// Appends one line: Unix seconds, a short kind, and the message.
+pub fn log_line(kind: str, message: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let dir = log_dir()
+    let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+    if made { log_line_at("${dir}/vein.log", kind, message) }
+}
+
+/// The same as `log_line`, at an explicit path whose directory already exists.
+pub fn log_line_at(path: str, kind: str, message: str) needs { std.sys.Fs, std.sys.Clock } {
+    let line = "${stamp()} $kind $message\n"
+    let existing = read_log(path)
+    if existing is .Some(old) {
+        if old.len > LOG_MAX {
+            let moved = try { std.sys.Fs.rename(path, "${path}.old")?; true } catch { std.sys.IoError { .. } => false }
+            write_log(path, if moved { line } else { "${old}$line" })
+            return
+        }
+        write_log(path, "${old}$line")
+        return
+    }
+    write_log(path, line)
+}
+
+/// The current log text, or none when the file does not exist or cannot be read.
+priv fn read_log(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None }
+}
+
+priv fn write_log(path: str, text: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn stamp() -> str needs { std.sys.Clock } {
+    let secs = (std.sys.Clock.wall().ns / 1_000_000_000).to_u64()
+    "$secs"
+}

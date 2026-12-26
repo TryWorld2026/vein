@@ -66,6 +66,12 @@ jobs:
       - name: Check
         run: blood check
 
+      - name: Lint
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path . -Filter *.blood -File | ForEach-Object { $_.Name }
+          blood lint @files
+
       - name: Test
         run: blood test vein_tests.blood
 
@@ -93,7 +99,9 @@ jobs:
           Write-Host "vein.exe metadata: $($info.FileVersion) / $($info.ProductVersion) / $($info.OriginalFilename)"
 
       - name: Smoke test
-        run: ./vein.exe . --time
+        run: |
+          ./vein.exe --version
+          ./vein.exe . --time
 
       - name: Upload executable artifact
         uses: actions/upload-artifact@v7

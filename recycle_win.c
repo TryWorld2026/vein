@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <ctype.h>
+#include <winreg.h>
 
 // The window helper owns the top-level HWND; it is linked from window_win.c.
 extern HWND blood_vein_main_window(void);
@@ -332,4 +333,53 @@ int blood_vein_pick_folder(wchar_t *out, int cap) {
     dialog->lpVtbl->Release(dialog);
     if (uninit) CoUninitialize();
     return result;
+}
+
+// Adds or removes "Open with Vein" for folders and folder backgrounds in the current user's
+// Explorer context menu. Returns 0 or a Win32 error code.
+int blood_vein_context_menu(int install) {
+    static const wchar_t *keys[] = {
+        L"Software\\Classes\\Directory\\shell\\Vein",
+        L"Software\\Classes\\Directory\\Background\\shell\\Vein"
+    };
+    if (!install) {
+        int first = 0;
+        for (int i = 0; i < 2; i++) {
+            LONG r = RegDeleteTreeW(HKEY_CURRENT_USER, keys[i]);
+            if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND && r != ERROR_PATH_NOT_FOUND && first == 0) first = (int)r;
+        }
+        return first;
+    }
+    wchar_t exe[MAX_PATH * 4];
+    DWORD n = GetModuleFileNameW(NULL, exe, (DWORD)(sizeof(exe) / sizeof(exe[0])));
+    if (n == 0) return (int)GetLastError();
+    if (n >= (DWORD)(sizeof(exe) / sizeof(exe[0]))) return ERROR_INSUFFICIENT_BUFFER;
+    wchar_t icon[MAX_PATH * 4 + 16];
+    wchar_t folder_cmd[MAX_PATH * 4 + 32];
+    wchar_t back_cmd[MAX_PATH * 4 + 32];
+    if (swprintf(icon, sizeof(icon) / sizeof(icon[0]), L"\"%ls\",0", exe) < 0) return ERROR_BUFFER_OVERFLOW;
+    if (swprintf(folder_cmd, sizeof(folder_cmd) / sizeof(folder_cmd[0]), L"\"%ls\" \"%%1\"", exe) < 0) return ERROR_BUFFER_OVERFLOW;
+    if (swprintf(back_cmd, sizeof(back_cmd) / sizeof(back_cmd[0]), L"\"%ls\" \"%%V\"", exe) < 0) return ERROR_BUFFER_OVERFLOW;
+    const wchar_t *title = L"Open with Vein";
+    const wchar_t *commands[2] = {folder_cmd, back_cmd};
+    int first = 0;
+    for (int i = 0; i < 2; i++) {
+        LONG r = RegSetKeyValueW(HKEY_CURRENT_USER, keys[i], NULL, REG_SZ, title,
+            (DWORD)((wcslen(title) + 1) * sizeof(wchar_t)));
+        if (r == ERROR_SUCCESS) {
+            r = RegSetKeyValueW(HKEY_CURRENT_USER, keys[i], L"Icon", REG_SZ, icon,
+                (DWORD)((wcslen(icon) + 1) * sizeof(wchar_t)));
+        }
+        wchar_t cmdkey[256];
+        if (r == ERROR_SUCCESS) {
+            if (swprintf(cmdkey, sizeof(cmdkey) / sizeof(cmdkey[0]), L"%ls\\command", keys[i]) < 0) {
+                r = ERROR_BUFFER_OVERFLOW;
+            } else {
+                r = RegSetKeyValueW(HKEY_CURRENT_USER, cmdkey, NULL, REG_SZ, commands[i],
+                    (DWORD)((wcslen(commands[i]) + 1) * sizeof(wchar_t)));
+            }
+        }
+        if (r != ERROR_SUCCESS && first == 0) first = (int)r;
+    }
+    return first;
 }

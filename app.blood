@@ -13,13 +13,15 @@ priv const EBB: f32 = 0.95
 
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
+/// How long the search waits for another keystroke before filtering the whole disk.
+priv const SEARCH_WAIT: f32 = 0.12
 
 pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash, UpdateCheck, UpdatePrepare { tag: str } }
 pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 }, UpdateChecked { tag: str, code: i32, current: str }, UpdatePrepared { tag: str, code: i32 } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
-    Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate,
+    Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate, Protect,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
     PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate }
 
@@ -51,6 +53,12 @@ pub struct App {
     /// The disk is still being read.
     reading: bool = false
     stale: f32 = 0.0
+    /// Disk bytes at the last map rebuild during a scan; relayout only once it grows 2% past it.
+    laid_bytes: u64 = 0
+    /// Seconds until the typed search query is applied; zero when none is waiting.
+    search_due: f32 = 0.0
+    /// Folders the user forbade cleanup on, carried into every disk this run scans.
+    protect: Vec<str> = []
     space: Space = Space {}
     w: f32 = 0.0
     h: f32 = 0.0
@@ -116,7 +124,14 @@ pub struct App {
 
 /// The choices that survive a restart.
 pub fn App.settings(a: App) -> Settings {
-    Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32() }
+    Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32(), protect: a.protect.clone() }
+}
+
+/// The index of the protect rule covering `path`, if any.
+pub fn App.protect_rule(a: App, path: str) -> Option<u64> {
+    let key = protect_key(path)
+    for i in 0..a.protect.len() { if protect_key(a.protect[i]) == key { return .Some(i) } }
+    .None
 }
 
 /// Why the updater failed, in the interface language.
@@ -186,7 +201,7 @@ pub fn App.open_root(mut a: App, raw: str) {
     let root = if path.len() > 3 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path }
     if root == "" || root == a.disk.root { return }
     a.whole = root == "/" || (root.len() == 3 && root.ends_with(":/"))
-    a.place = if a.home != "" { short_place(root.clone(), a.home.clone()) } else { root.clone() }
+    a.place = if a.home != "" { short_place(root, a.home) } else { root.clone() }
     a.space = Space {}
     a.disk.root = root.clone()
     a.begin_scan(root)
@@ -284,6 +299,7 @@ pub fn App.grew(mut a: App, reading: bool) {
     a.reading = false
     a.busy = false
     a.stale = 0.0
+    a.laid_bytes = a.disk.bytes(0)
     a.disk.finish()
     if a.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
     a.lay_out(true)
@@ -641,7 +657,17 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.reading { return }
             a.filters.query = query.clone()
             a.matches_only = a.filters.active()
-            a.filter_changed()
+            // Wait for a pause in typing: filtering walks every item on each keystroke.
+            a.armed = false
+            a.folded = false
+            a.picked = .None
+            a.hover = .None
+            a.note = ""
+            a.needs_admin = false
+            a.mouse = .None
+            a.past.clear()
+            a.zoom = 1.0
+            a.search_due = SEARCH_WAIT
         }
         .Layout(on) => {
             if a.reading || on == a.matches_only { return }
@@ -775,6 +801,19 @@ pub fn App.act(mut a: App, msg: Msg) {
             for c in mut a.cells { if c.node == node { c.splash(0.0, 150.0) } }
         }
         .Locate => { if a.picked is .Some(node) { a.go(a.disk.parent(node)) } }
+        .Protect => {
+            let .Some(node) = a.picked else { return }
+            if node == 0 || !a.disk.is_dir(node) { return }
+            let item = a.item()
+            if item is .Some(it) { if it.kind == .Tree { return } }
+            let path = a.disk.path(node)
+            let at = a.protect_rule(path)
+            if at is .Some(ix) { let _ = a.protect.try_remove(ix) } else { a.protect.push(path) }
+            a.disk.protect = a.protect.clone()
+            a.armed = false
+            a.save_requested = true
+            a.note = if at is .Some(_) { tr(a, "已取消保护此文件夹。", "Folder no longer protected.") } else { tr(a, "已保护此文件夹：之后移入回收站会被拒绝。", "Folder protected: moves to Trash are refused.") }
+        }
         .Drain => {
             let node = a.picked ?? a.focus
             if a.busy || a.reading || !a.disk.can_remove(node) { return }
@@ -856,6 +895,7 @@ fn App.begin_scan(mut a: App, root: str) {
     a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
     a.bars = [Bar {}; 15]
     a.disk = Disk.new(root, a.disk.now)
+    a.disk.protect = a.protect.clone()
     a.focus = 0
     a.armed = false
     a.empty_armed = false
@@ -866,6 +906,8 @@ fn App.begin_scan(mut a: App, root: str) {
     a.shown = 0.0
     a.drained = 0
     a.stale = 0.0
+    a.laid_bytes = 0
+    a.search_due = 0.0
     a.ebb = 0.0
     a.hover = .None
     a.mouse = .None
@@ -917,10 +959,28 @@ fn App.advance_bars(mut a: App, dt: f32) -> bool {
 pub fn App.advance(mut a: App, dt: f32) -> bool {
     let moving = a.step_flow(dt) || a.reading
     if a.advance_bars(dt) { moving = true }
+    if a.search_due > 0.0 {
+        a.search_due -= dt
+        if a.search_due <= 0.0 {
+            a.search_due = 0.0
+            a.refilter()
+            a.lay_out(true)
+            moving = true
+        }
+    }
     if a.reading {
         if a.stale > 0.0 {
             a.stale += dt
-            if a.stale > REFRESH && a.zoom >= 1.0 { a.stale = 0.0; a.disk.sort(); a.lay_out(true) }
+            let bytes = a.disk.bytes(0)
+            let grew = bytes >= a.laid_bytes + a.laid_bytes / 50
+            // Re-run the treemap after the first refresh, then only when the total grew by 2%
+            // or a long time passed, so large disks do not rebuild the map every 160 ms.
+            if a.stale > REFRESH && (grew || a.stale > 0.6) && a.zoom >= 1.0 {
+                a.stale = 0.0
+                a.laid_bytes = bytes
+                a.disk.sort()
+                a.lay_out(true)
+            }
         }
     }
     if a.ebb > 0.0 {
@@ -940,11 +1000,17 @@ pub fn App.advance(mut a: App, dt: f32) -> bool {
     } else { a.shown = goal }
     let ease = 1.0 - std.f32.exp(-dt * (if a.reading { 7.0 } else { 11.0 }))
     let (w, h) = a.map_size()
+    // `at` is the cell's place in its parent's current rect: it changes only while some cell is
+    // still moving, so skip the recomputation on settled frames.
+    let frames = for i in 0..a.cells.len() {
+        let c = a.cells[i]
+        if c.seen < 1.0 || c.off() > 0.0006 { break true }
+    } else { false }
     for i in 0..a.cells.len() {
         let c = a.cells[i]
         if c.seen < 1.0 { c.seen = std.num.min(1.0, c.seen + dt * 3.0); moving = true }
         if c.off() > 0.0006 { c.now = between(c.now, c.rest, ease); moving = true } else { c.now = c.rest }
-        c.at = part_in(c.now, frame(a.cells, c.up, w, h, false))
+        if frames { c.at = part_in(c.now, frame(a.cells, c.up, w, h, false)) }
         if !c.group && c.flow(dt) { moving = true }
         a.cells[i] = c
     }
@@ -977,8 +1043,6 @@ pub fn count_text(n: u64) -> str {
 }
 
 pub fn tr(a: App, zh: str, en: str) -> str { if a.chinese { zh.clone() } else { en.clone() } }
-
-pub fn age_text(days: u64) -> str { age_text_lang(days, false) }
 
 pub fn age_text_lang(days: u64, zh: bool) -> str {
     if zh {

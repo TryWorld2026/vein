@@ -2,6 +2,26 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- **保护文件夹**：卡片上的`保护`/`取消保护`按钮，保护规则按路径持久化到设置文件 `protect=`，保护文件夹及其子项不可移入回收站
+- **文件夹身份**：身份核对改为卷序列号 + 文件 ID（`FileIdInfo`），目录内容变化后不再因修改时间误阻止移除；重扫同一目录仍校验身份
+- **命令行**：`--version`、`--scan ROOT`、`--scan ROOT --json`
+- **诊断日志**：`%LOCALAPPDATA%\Vein\logs\vein.log`，超过 512 KB 轮转为 `vein.log.old`
+- **安装版右键菜单（可选）**：安装向导可选为文件夹及文件夹空白处添加“用盘脉打开”（HKCU，卸载时移除）
+- **便携版右键菜单**：`vein --context-menu install|remove` 为当前用户添加或移除文件夹与文件夹空白处的右键菜单项（HKCU，不写系统目录）
+- **CI**：增加 `blood lint` 检查与 `--version` 冒烟测试
+
+### Changed
+
+- **扫描**：工作线程 8 → 16；≥ 1 MB 文件走 `CreateFileW` 直读快速路径；长路径目录使用 `\\?\` 扩展长度句柄；只为需要的条目拼接路径
+- **性能**：搜索输入 0.12 秒防抖；实时扫描期间布局重算节流（视图增长 2% 或 0.6 秒）；静止动画跳过帧计算；移除逐项线性查找为别名索引
+- **稳定性**：设置文件改为原子写入（临时文件 + 替换）；任务拆分为多个工作线程，慢速 `git`/`gh`/更新检查不再阻塞删除、定位与提权
+- **文档**：README 补充保护、日志、命令行、右键菜单说明；测试计数 59 → 62
+- **测试**：新增诊断日志轮转回归测试（超过 512 KB 时旧日志移到 `vein.log.old`，新文件只留新行）
+
 ## [0.1.11] - 2026-12-26
 
 ### Added
@@ -126,7 +146,8 @@
 - **界面**：中英双语、3D 材质 HLSL 管线、离屏渲染与计时参数
 - **质量**：`blood check` 0 错误、41 项测试通过
 
-[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/TryWorld2026/vein/compare/v0.1.11...v0.2.0
 [0.1.11]: https://github.com/TryWorld2026/vein/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/TryWorld2026/vein/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/TryWorld2026/vein/compare/v0.1.8...v0.1.9

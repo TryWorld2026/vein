@@ -7,6 +7,8 @@ pub struct Settings {
     pub root: str = ""
     pub width: u32 = 0
     pub height: u32 = 0
+    /// Absolute folders Vein must never offer to remove, one `protect=` line each.
+    pub protect: Vec<str> = []
 }
 
 /// `%LOCALAPPDATA%\Vein\settings.txt`, falling back to APPDATA or the user profile.
@@ -37,6 +39,8 @@ pub fn parse_settings(text: str) -> Settings {
         } else if key == "height" {
             let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
             if n > 0 && n <= 0xFFFF_FFFF { out.height = n.to_u32() }
+        } else if key == "protect" {
+            if value != "" { out.protect.push(value.clone()) }
         }
     }
     out
@@ -44,7 +48,9 @@ pub fn parse_settings(text: str) -> Settings {
 
 pub fn encode_settings(s: Settings) -> str {
     let lang = if s.chinese { "zh" } else { "en" }
-    "lang=$lang\nroot=${s.root}\nwidth=${s.width}\nheight=${s.height}\n"
+    let out = "lang=$lang\nroot=${s.root}\nwidth=${s.width}\nheight=${s.height}\n"
+    for p in s.protect { out.push("protect=$p\n") }
+    out
 }
 
 pub fn load_settings_from(path: str) -> Settings needs { std.sys.Fs } {
@@ -52,12 +58,23 @@ pub fn load_settings_from(path: str) -> Settings needs { std.sys.Fs } {
     parse_settings(text)
 }
 
-pub fn save_settings_to(path: str, s: Settings) needs { std.sys.Fs } {
-    let dir = try { std.path.parent_in(.Windows, path)? } catch { std.NotFound { .. } => "" }
-    if dir != "" { let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => return } }
-    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(encode_settings(s)))?; true } catch { std.sys.IoError { .. } => false }
+/// Writes through a sibling temporary file and renames it over the old one, so a crash or a full
+/// disk leaves the previous settings instead of a truncated file.
+pub fn save_settings_to(path: str, s: Settings) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let dir = std.path.parent_in(.Windows, path) ?? ""
+    if dir != "" {
+        let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => { log_line("settings", "cannot create $dir"); false } }
+        if !made { return }
+    }
+    let tmp = "${path}.tmp"
+    let wrote = try { std.sys.Fs.write(tmp, std.bytes.of_str(encode_settings(s)))?; true }
+        catch { std.sys.IoError { .. } => { log_line("settings", "cannot write $tmp"); false } }
+    if !wrote { return }
+    let moved = try { std.sys.Fs.rename(tmp, path)?; true }
+        catch { std.sys.IoError { .. } => { log_line("settings", "cannot replace $path"); false } }
+    if !moved { let _ = try { std.sys.Fs.remove(tmp)?; true } catch { std.sys.IoError { .. } => false } }
 }
 
 pub fn load_settings() -> Settings needs { std.sys.Env, std.sys.Fs } { load_settings_from(settings_path()) }
 
-pub fn save_settings(s: Settings) needs { std.sys.Env, std.sys.Fs } { save_settings_to(settings_path(), s) }
+pub fn save_settings(s: Settings) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } { save_settings_to(settings_path(), s) }

@@ -49,7 +49,7 @@ test "a cache is called after the app that owns it" {
     let d = Disk.new("/x", 0)
     for i in 0..3u32 {
         let b = Batch.new()
-        b.add_kid(i + 1, std.bytes.of_str(["Cursor", "Cache", "Cache_Data"][i.to_u64()]).view_of(), true, 0, 0)
+        b.add_kid_full(i + 1, std.bytes.of_str(["Cursor", "Cache", "Cache_Data"][i.to_u64()]).view_of(), true, 0, 0, FolderId {}, 8)
         b.listed.push(Listed { id: i, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
         d.merge(move b)
     }
@@ -81,7 +81,7 @@ test "squarify fills the area and gives each size its share" (seed: u64, mut ran
 /// A batch with one folder, one subfolder when `kid` is not `NONE`, and `loose` bytes of small files.
 priv fn one(id: u32, kid: u32, loose: u64) -> Batch {
     let b = Batch.new()
-    if kid != NONE { b.add_kid(kid, std.bytes.of_str("f$kid").view_of(), true, 0, 0) }
+    if kid != NONE { b.add_kid_full(kid, std.bytes.of_str("f$kid").view_of(), true, 0, 0, FolderId {}, 8) }
     b.listed.push(Listed { id, loose, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: b.kids.len().to_u32(), links_at: 0 })
     b
 }
@@ -202,7 +202,7 @@ test "sizes and ages read well" {
     assert size_text(999) == "1 KB" && size_text(5_000_000) == "5 MB"
     assert size_text(18_440_000_000) == "18.4 GB" && size_text(1_050_000_000_000) == "1.05 TB"
     assert count_text(1_790_063) == "1,790,063" && count_text(12) == "12"
-    assert age_text(0) == "today" && age_text(120) == "4 months ago" && age_text(800) == "2 years ago"
+    assert age_text_lang(0, false) == "today" && age_text_lang(120, false) == "4 months ago" && age_text_lang(800, false) == "2 years ago"
 }
 
 /// An app with one picked item of `kind`.
@@ -365,9 +365,12 @@ test "the search field edits and clears the map" {
     w.input_with(mut a, .Down { x: 200.0, y: 62.0 }, draw, test_action)
     w.input_with(mut a, .Up { x: 200.0, y: 62.0 }, draw, test_action)
     w.input_with(mut a, .Commit { text: "NODE" }, draw, test_action)
+    assert a.filters.query == "NODE" && a.search_due > 0.0
+    let _ = a.advance(0.2)
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    assert a.filters.query == "NODE" && a.results.len() == 1 && a.matches_only
+    assert a.results.len() == 1 && a.matches_only && a.cells.len() == 1
     w.input_with(mut a, .Commit { text: "xyz" }, draw, test_action)
+    let _ = a.advance(0.2)
     assert a.results.is_empty() && a.cells.is_empty()
     a.act(.ResetFilters)
     assert a.filters.query == "" && !a.matches_only && a.cells.len() == 1
@@ -377,7 +380,7 @@ priv fn project_folders() -> App {
     let d = Disk.new("/x", 400 * 86400)
     d.merge(one(0, 1, 200_000_000))
     let b = Batch.new()
-    for i in 2..7u32 { b.add_kid(i, std.bytes.of_str("project$i").view_of(), true, (i - 1).to_u64() * 5_000_000, i * 60 * 86400) }
+    for i in 2..7u32 { b.add_kid_full(i, std.bytes.of_str("project$i").view_of(), true, (i - 1).to_u64() * 5_000_000, i * 60 * 86400, FolderId {}, 8) }
     b.listed.push(Listed { id: 1, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 5, links_at: 0 })
     d.merge(move b)
     for i in 2..7u32 {
@@ -404,6 +407,7 @@ test "size age path category paging and navigation use the same matches" {
     a.act(.Category(.Rust))
     assert a.results.len() == 3 && a.found() == 45_000_000
     a.act(.Search("F1/Project4 Rust"))
+    let _ = a.advance(0.2)
     assert a.results.len() == 1 && a.found() == 15_000_000
     for c in a.cells { assert c.node == 1 || c.node == 4 }
     a.act(.Layout(false))
@@ -527,8 +531,8 @@ test "the cutaway projects and picks the same folder and folds back" {
 test "the file trace respects cleanup filters and never arms a deletion" {
     let a = with_item(.Node)
     let b = Batch.new()
-    b.add_kid(2, std.bytes.of_str("a.bin").view_of(), false, 4_000_000, 0)
-    b.add_kid(3, std.bytes.of_str("b.bin").view_of(), false, 9_000_000, 0)
+    b.add_kid_full(2, std.bytes.of_str("a.bin").view_of(), false, 4_000_000, 0, FolderId {}, 8)
+    b.add_kid_full(3, std.bytes.of_str("b.bin").view_of(), false, 9_000_000, 0, FolderId {}, 8)
     b.listed.push(Listed { id: 1, loose: 0, files: 2, newest: 0, marks: 0, kids_at: 0, kids_end: 2, links_at: 0 })
     a.disk.merge(move b)
     a.resize(900.0, 640.0)
@@ -638,10 +642,10 @@ test "only a regular cache tag with the specified header identifies a cache" {
         assert d.items.len() == 1 && d.name(d.items[0].node) == "valid"
         // Replacing the tag with a different file and the exact header still works; a bad byte does not.
         let path = std.path.join(root, "valid/CACHEDIR.TAG")
-        std.sys.Fs.rename(path.clone(), std.path.join(root, "valid/old-tag"))?
+        std.sys.Fs.rename(path, std.path.join(root, "valid/old-tag"))?
         let exact: Vec<u8> = []
         for i in 0..43u64 { exact.push(header.byte(i)) }
-        std.sys.Fs.write(path.clone(), exact.clone())?
+        std.sys.Fs.write(path, exact)?
         assert read_disk(root).items.len() == 1
         exact[42] = 0
         std.sys.Fs.write(path, exact)?
@@ -749,28 +753,29 @@ test "cleanup checks the scanned directory identity before moving a path" {
         single.act(.Drain)
         let job = single.jobs[0].clone()
         let .Trash { path, identity, .. } = job else { assert false; return }
-        assert same_folder(path.clone(), identity)
-        let captured = path_identity(path.clone())
+        assert same_folder(path, identity)
+        let captured = path_identity(path)
         assert captured.device == identity.device && captured.ino == identity.ino && captured.seconds == identity.seconds && captured.nanos == identity.nanos
-        assert !same_folder(path.clone(), FolderId {})
-        assert !same_folder(path.clone(), FolderId { device: identity.device + 1, ..identity })
-        assert !same_folder(path.clone(), FolderId { ino: identity.ino + 1, ..identity })
-        assert !same_folder(path.clone(), FolderId { nanos: identity.nanos + 1, ..identity })
+        assert !same_folder(path, FolderId {})
+        assert !same_folder(path, FolderId { device: identity.device + 1, ..identity })
+        assert !same_folder(path, FolderId { ino: identity.ino + 1, ..identity })
+        // Editing inside the folder changes its write time, not its identity.
+        assert same_folder(path, FolderId { nanos: identity.nanos + 1, ..identity })
         let a = App { place: root.clone(), disk: move d }
         a.act(.ToggleFolder(cache_node))
         a.act(.ReviewBulk)
         a.act(.MoveBulk)
-        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path.clone(), bulk_id)
+        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path, bulk_id)
         put(std.path.join(root, ".next/new-file"))?
-        assert !same_folder(path.clone(), identity)
+        assert same_folder(path, identity)
         let fresh = read_disk(root)
         let identity = fresh.items[0].identity
-        assert same_folder(path.clone(), identity)
-        std.sys.Fs.rename(path.clone(), std.path.join(root, "previous"))?
-        assert !same_folder(path.clone(), identity)
-        std.sys.Fs.make_dir_all(path.clone())?
+        assert same_folder(path, identity)
+        std.sys.Fs.rename(path, std.path.join(root, "previous"))?
+        assert !same_folder(path, identity)
+        std.sys.Fs.make_dir_all(path)?
         put(std.path.join(root, ".next/new-data"))?
-        assert !same_folder(path.clone(), identity)
+        assert !same_folder(path, identity)
     }
 }
 
@@ -805,7 +810,7 @@ test "file type, count and identity totals reach every folder and leave on remov
     let d = Disk.new("/x", 0)
     let fid = FolderId { device: 1, ino: 22, seconds: 10, nanos: 5 }
     let b = Batch.new()
-    b.add_kid(1, std.bytes.of_str("proj").view_of(), true, 0, 0)
+    b.add_kid_full(1, std.bytes.of_str("proj").view_of(), true, 0, 0, FolderId {}, 8)
     b.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
     b.add_kid_full(2, std.bytes.of_str("movie.mp4").view_of(), false, 10_000_000, 50, fid, 0)
     b.add_kid_full(3, std.bytes.of_str("note.md").view_of(), false, 30, 20, FolderId {}, 4)
@@ -815,7 +820,7 @@ test "file type, count and identity totals reach every folder and leave on remov
     assert d.files_in(0) == 2 && d.files_in(1) == 2 && d.files_in(2) == 1
     assert d.type_bytes(0, 0) == 10_000_000 && d.type_bytes(0, 4) == 30
     assert d.type_bytes(1, 0) == 10_000_000 && d.type_bytes(2, 0) == 10_000_000
-    assert d.identity_of(2) == fid && d.identity_of(1).ino == 1
+    assert d.nodes[2].identity == fid && d.nodes[1].identity.ino == 1
     assert d.can_remove(1) && d.can_remove(2) && !d.can_remove(0) && !d.can_remove(3)
     d.remove(2)
     assert d.files_in(0) == 1 && d.type_bytes(0, 0) == 0 && d.type_bytes(0, 4) == 30
@@ -827,7 +832,7 @@ test "hard link names are visible, removable and keep one copy of their bytes" {
     let d = Disk.new("/x", 0)
     let fid = FolderId { device: 1, ino: 500, seconds: 10, nanos: 5 }
     let b = Batch.new()
-    b.add_kid(1, std.bytes.of_str("proj").view_of(), true, 0, 0)
+    b.add_kid_full(1, std.bytes.of_str("proj").view_of(), true, 0, 0, FolderId {}, 8)
     b.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
     b.add_kid_full(2, std.bytes.of_str("z.bin").view_of(), false, 0, 10, fid, 0)
     b.add_kid_full(3, std.bytes.of_str("a.bin").view_of(), false, 0, 10, fid, 0)
@@ -998,22 +1003,58 @@ test "cancelling a scan keeps what was found and closes the reader" {
 }
 
 test "settings survive a round trip and a missing file" {
-    let parsed = parse_settings("lang=en\nroot=C:/Work/My Files\nwidth=1280\nheight=720\n")
+    let parsed = parse_settings("lang=en\nroot=C:/Work/My Files\nwidth=1280\nheight=720\nprotect=C:/Work/Keep\nprotect=D:/Archive\n")
     assert !parsed.chinese && parsed.has_lang && parsed.root == "C:/Work/My Files" && parsed.width == 1280 && parsed.height == 720
+    assert parsed.protect.len() == 2 && parsed.protect[0] == "C:/Work/Keep" && parsed.protect[1] == "D:/Archive"
     let again = parse_settings(encode_settings(parsed))
     assert !again.chinese && again.has_lang && again.root == "C:/Work/My Files" && again.width == 1280 && again.height == 720
+    assert again.protect.len() == 2 && again.protect[1] == "D:/Archive"
     let broken = parse_settings("lang=fr\nwidth=abc\nheight=999999999999999999999\n")
     assert broken.chinese && broken.has_lang && broken.width == 0 && broken.height == 0
     provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
         let dir = std.r#test.TempDir.with_prefix("veinsettings")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = std.path.join(dir.path(), "nested/settings.txt")
-        save_settings_to(path.clone(), Settings { chinese: false, has_lang: true, root: "D:/Data", width: 1200, height: 800 })
-        let loaded = load_settings_from(path.clone())
+        save_settings_to(path, Settings { chinese: false, has_lang: true, root: "D:/Data", width: 1200, height: 800, protect: ["D:/Data/Keep"] })
+        let loaded = load_settings_from(path)
         assert !loaded.chinese && loaded.has_lang && loaded.root == "D:/Data" && loaded.width == 1200 && loaded.height == 800
+        assert loaded.protect.len() == 1 && loaded.protect[0] == "D:/Data/Keep"
+        save_settings_to(path, Settings { chinese: true, has_lang: true, root: "E:/Next", width: 1000, height: 700 })
+        let replaced = load_settings_from(path)
+        assert replaced.chinese && replaced.root == "E:/Next" && replaced.protect.len() == 0
         let missing = load_settings_from(std.path.join(dir.path(), "missing.txt"))
         assert missing.chinese && !missing.has_lang && missing.root == ""
+        assert !(std.sys.Fs.exists("${path}.tmp") ?? true)
     }
+}
+
+test "protected folders are refused across a rescan by path boundary" {
+    let a = project_folders()
+    let parent = a.disk.path(a.disk.parent(4))
+    a.protect = ["${parent}/project"]
+    a.disk.protect = a.protect.clone()
+    assert !a.disk.is_protected(4)
+    let target = a.disk.path(4)
+    a.protect = [target.clone()]
+    a.disk.protect = a.protect.clone()
+    assert a.disk.is_protected(4) && !a.disk.is_protected(5)
+    let saved = a.settings()
+    assert saved.protect.len() == 1 && saved.protect[0] == target
+}
+
+test "protecting a picked folder refuses its removal and records the rule" {
+    let a = project_folders()
+    a.disk.nodes[4].identity = FolderId { device: 1, ino: 44, seconds: 1, nanos: 0 }
+    a.picked = .Some(4)
+    assert a.disk.can_remove(4)
+    a.act(.Protect)
+    assert !a.disk.can_remove(4) && a.protect.len() == 1 && a.protect[0] == a.disk.path(4)
+    assert a.protect_rule(a.disk.path(4)) is .Some(_) && a.save_requested
+    let saved = a.settings()
+    assert saved.protect.len() == 1 && saved.protect[0] == a.disk.path(4)
+    a.act(.Protect)
+    assert a.disk.can_remove(4) && a.protect.is_empty() && a.protect_rule(a.disk.path(4)).is_none()
+    assert a.settings().protect.is_empty()
 }
 
 test "the language, size and root reach saved settings" {
@@ -1144,4 +1185,25 @@ test "the updater offers only newer releases and keeps failures out of silent ch
     assert b.update.stage == .Checking && b.update.message == ""
     b.take(.UpdateChecked { tag: "", code: -1, current: "0.2.0" })
     assert b.update.stage == .Idle && b.update.message == ""
+}
+
+test "the diagnostic log rotates past its size limit and keeps the new line" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veinlog")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = std.path.join(dir.path(), "vein.log")
+        log_line_at(path, "scan", "fresh")
+        let first = std.sys.Fs.read_text(path)?
+        assert first.contains(" scan fresh")
+        let chunk = ""
+        for i in 0..128 { chunk.push("01234567") }
+        let big = ""
+        for i in 0..600 { big.push(chunk) }
+        std.sys.Fs.write(path, std.bytes.of_str(big))?
+        log_line_at(path, "trash", "moved")
+        let old = std.sys.Fs.read_text("${path}.old")?
+        assert old.len == big.len
+        let now = std.sys.Fs.read_text(path)?
+        assert now.contains(" trash moved") && now.len < 64
+    }
 }

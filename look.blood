@@ -985,6 +985,10 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         v.row("title", ui.Box { w: .Fixed(w - 34.0), align: .Center }) { mut v =>
             v.text("kind", kind, font(mut v, 12.0, ui.FACE_MEDIUM, 0.72))
             v.space()
+            if d.is_dir(node) && node != 0 && !(item is .Some(it) && it.kind == .Tree) {
+                let locked = a.protect_rule(d.path(node)) is .Some(_)
+                v.button_box("protect", if locked { tr(a, "取消保护", "Unprotect") } else { tr(a, "保护", "Protect") }, .Fixed(if a.chinese { 64.0 } else { 78.0 }), .Fixed(23.0), plain, .Protect)
+            }
             if d.parent(node) != a.focus {
                 v.button_box("locate", tr(a, "定位", "Locate"), .Fixed(62.0), .Fixed(23.0), plain, .Locate)
                 v.spacer("between", .Fixed(5.0), .Fixed(1.0))

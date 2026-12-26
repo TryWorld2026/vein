@@ -27,9 +27,10 @@ pub fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
 /// FileCaseSensitiveInfo is per containing directory. Failure keeps exact-name behavior.
 priv fn win_case_flags(path: str) -> u32 needs { WinScanSys } {
     if std.os.target_os() != 2 { return 0xFFFF_FFFF }
-    let wide = wide_path(path)
-    let h: u64 = if wide is .Some(w) {
-        provide { WinScanSys } { WinScanSys.create_file_w(w, 0x80, 7, Option.None, 3, 0x0220_0000, 0) }
+    let wide: Vec<u16> = []
+    let ok_wide = fill_wide(path, mut wide)
+    let h: u64 = if ok_wide {
+        provide { WinScanSys } { WinScanSys.create_file_w(wide.view_of(), 0x80, 7, Option.None, 3, 0x0220_0000, 0) }
     } else { 0xFFFF_FFFF_FFFF_FFFF }
     if h == 0xFFFF_FFFF_FFFF_FFFF || h == 0 { return 0xFFFF_FFFF }
     defer { let _ = provide { WinScanSys } { WinScanSys.close_handle(h) } }

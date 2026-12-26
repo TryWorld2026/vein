@@ -7,11 +7,7 @@ namespace vein
 /// Files from this size on get a node of their own. Smaller ones only count towards their folder.
 priv const BIG_FILE: u64 = 1_000_000
 /// More threads than this wait for each other in the file system instead of reading.
-priv const MAX_WORKERS: u64 = 8
-
-@derive(Copy)
-@repr(C)
-priv struct WinWidePath { units: [u16; 520] }
+priv const MAX_WORKERS: u64 = 16
 
 @derive(Copy)
 @repr(C)
@@ -23,19 +19,23 @@ priv struct WinSecAttr { len: u32, pad0: u32, sd: u64, inherit: i32, pad1: u32 }
 
 @target(os: "windows")
 pub shareable extern service WinScanSys {
-    fn create_file_w(path: WinWidePath, access: u32, share: u32, sec: Option<WinSecAttr>, disp: u32, flags: u32, tmpl: u64) -> u64 = "CreateFileW";
+    fn create_file_w(@ptr path: [u16], access: u32, share: u32, sec: Option<WinSecAttr>, disp: u32, flags: u32, tmpl: u64) -> u64 = "CreateFileW";
     fn get_file_information_by_handle_ex(h: u64, info_class: u32, mut buf: WinDirBuf, buf_size: u32) -> i32 = "GetFileInformationByHandleEx";
     fn close_handle(h: u64) -> i32 = "CloseHandle";
     fn get_last_error() -> u32 = "GetLastError";
 }
 
-priv fn wide_path(path: str) -> Option<WinWidePath> {
+/// Writes the NUL-terminated UTF-16 spelling of `path` into `out`, replacing what it held. A
+/// drive path within 12 units of MAX_PATH gets the `\\?\` prefix, which lifts the limit for the
+/// Win32 calls that take this buffer directly.
+pub fn fill_wide(path: str, mut out: Vec<u16>) -> bool {
+    out.clear()
     let win = if path.contains("/") { std.text.replace(path, "/", "\\") } else { path.clone() }
-    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(win)
-    if wide.len() > 520u64 { return Option.None }
-    let out: WinWidePath = WinWidePath { units: [0u16; 520] }
-    for i in 0u64..wide.len() { out.units[i] = wide[i] }
-    Option.Some(out)
+    let drive = win.len >= 2 && win.byte(1) == 58u8
+        && (win.byte(0) >= 65u8 && win.byte(0) <= 90u8 || win.byte(0) >= 97u8 && win.byte(0) <= 122u8)
+    let full = if drive && win.len >= 240 { "\\\\?\\$win" } else { win }
+    for u in std.sys.utf8_to_utf16_nul(full) { out.push(u) }
+    true
 }
 
 priv const WIN_BUF: u64 = 65_536
@@ -61,10 +61,10 @@ priv const WIN_FIBDI_FILE_ID: u64 = 96
 priv const WIN_FIBDI_NAME: u64 = 104
 
 /// One buffer per worker, reused for every folder it lists.
-priv struct Scratch { buf: WinDirBuf, units: Vec<u16> }
+priv struct Scratch { buf: WinDirBuf, units: Vec<u16>, wide: Vec<u16> }
 
 priv fn Scratch.new() -> Scratch {
-    Scratch { buf: WinDirBuf { bytes: [0u8; 65_536] }, units: Vec.with_capacity<u16>(260u64) }
+    Scratch { buf: WinDirBuf { bytes: [0u8; 65_536] }, units: Vec.with_capacity<u16>(260u64), wide: Vec.with_capacity<u16>(260u64) }
 }
 
 pub const NONE: u32 = 0xFFFF_FFFF
@@ -101,12 +101,6 @@ priv struct Work { id: u32, path: str }
 pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
 
 fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
-
-fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32) {
-    let name_at = b.names.len().to_u32()
-    b.names.push_bytes(name)
-    b.kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir, bytes, newest })
-}
 
 fn Batch.add_kid_full(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32, identity: FolderId, type_ix: u8) {
     let name_at = b.names.len().to_u32()
@@ -208,11 +202,11 @@ priv fn Scan.send(s: Scan, mut out: Batch) {
 /// Lists one folder into `out` and puts its subfolders on `mine`.
 /// Win32 first; the `std.sys.Fs` oracle when the folder cannot be opened.
 priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut scratch: Scratch) needs { std.sys.Fs, WinScanSys } {
-    let wide = wide_path(job.path)
-    let h: u64 = if wide is .Some(w) {
+    let wide_ok = fill_wide(job.path, mut scratch.wide)
+    let h: u64 = if wide_ok {
         provide { WinScanSys } {
             WinScanSys.create_file_w(
-                w,
+                scratch.wide.view_of(),
                 WIN_FILE_LIST_DIRECTORY | WIN_FILE_TRAVERSE | WIN_FILE_READ_ATTRIBUTES | WIN_SYNCHRONIZE,
                 WIN_SHARE_ALL, Option.None, WIN_OPEN_EXISTING,
                 WIN_FLAG_BACKUP_SEMANTICS | WIN_FLAG_OPEN_REPARSE_POINT, 0u64,
@@ -256,10 +250,12 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                 let dotdot = units == 2 && scratch.units[0] == 46u16 && scratch.units[1] == 46u16
                 if !dot && !dotdot {
                     let name = std.utf16.utf16_to_utf8_lossy(scratch.units.view_of())
-                    let path = join_path(job.path, name)
                     let nb = std.bytes.of_str(name)
                     let is_dir = attrs & WIN_ATTR_DIRECTORY != 0
                     let mark0 = mark_of(nb.view_of(), !is_dir)
+                    // Only a CACHEDIR.TAG or a git checkout probe needs the full path: a file's
+                    // mark is decided from its name alone.
+                    let path = if mark0 == GIT || mark0 == CACHE_TAG { join_path(job.path, name) } else { "" }
                     let write = std.bytes.load_u64_le(src, off + WIN_FIBDI_WRITE)
                     let modified = win_time((write >> 32).to_u32(), (write & 0xFFFF_FFFF).to_u32())
                     let nanos = ((write % 10_000_000) * 100).to_u32()
@@ -269,11 +265,12 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                     if is_dir {
                         if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                         if name != "$$Recycle.Bin" && name != "System Volume Information" {
-                            if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
+                            let dpath = if path != "" { path } else { join_path(job.path, name) }
+                            if mark == GIT && linked_tree(dpath) { me.marks = me.marks | LINKED }
                             let id = s.next_id.fetch_add(1, .Relaxed)
                             let dir_id = FolderId { device: identity.device, ino: key, seconds: modified, nanos }
                             out.add_kid_full(id, nb.view_of(), true, 0, 0, dir_id, 8)
-                            mine.push(Work { id, path })
+                            mine.push(Work { id, path: dpath })
                         }
                     } else {
                         if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
@@ -419,10 +416,10 @@ priv fn folder_identity(h: u64, path: str, mut scratch: Scratch) -> FolderId nee
 /// The identity of a path as the scanner captures it: volume serial, file id and write time from
 /// the handle itself, so NTFS and ReFS files compare the same way at scan and trash time.
 pub fn path_identity(path: str) -> FolderId needs { std.sys.Fs, WinScanSys } {
-    let wide = wide_path(path)
-    if wide is .Some(w) {
+    let wide: Vec<u16> = []
+    if fill_wide(path, mut wide) {
         let h = provide { WinScanSys } {
-            WinScanSys.create_file_w(w, WIN_FILE_READ_ATTRIBUTES, WIN_SHARE_ALL, Option.None, WIN_OPEN_EXISTING, WIN_FLAG_BACKUP_SEMANTICS | WIN_FLAG_OPEN_REPARSE_POINT, 0u64)
+            WinScanSys.create_file_w(wide.view_of(), WIN_FILE_READ_ATTRIBUTES, WIN_SHARE_ALL, Option.None, WIN_OPEN_EXISTING, WIN_FLAG_BACKUP_SEMANTICS | WIN_FLAG_OPEN_REPARSE_POINT, 0u64)
         }
         if h != WIN_INVALID_HANDLE && h != 0u64 {
             let scratch = Scratch.new()

@@ -1,5 +1,5 @@
 ; 盘脉 · Vein — Inno Setup installer script
-; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.1.0)
+; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.0)
 
 #define MyAppName "盘脉 Vein"
 #define MyAppPublisher "TryWorld2026"
@@ -7,7 +7,7 @@
 #define MyAppExeName "vein.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.11"
+  #define MyAppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -58,8 +58,23 @@ ShowLanguageDialog=auto
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+english.ContextMenu=Add "Open with Vein" to the folder context menu
+english.Explorer=Explorer integration
+chinesesimplified.ContextMenu=在文件夹右键菜单添加“用盘脉打开”
+chinesesimplified.Explorer=资源管理器集成
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "contextmenu"; Description: "{cm:ContextMenu}"; GroupDescription: "{cm:Explorer}"; Flags: checkedonce
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein"; ValueType: string; ValueName: ""; ValueData: "Open with Vein"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\vein.ico"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Vein\command"; ValueType: string; ValueName: ""; ValueData: """{app}\vein.exe"" ""%1"""; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein"; ValueType: string; ValueName: ""; ValueData: "Open with Vein"; Tasks: contextmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\vein.ico"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Vein\command"; ValueType: string; ValueName: ""; ValueData: """{app}\vein.exe"" ""%V"""; Tasks: contextmenu
 
 [Files]
 Source: "..\vein.exe"; DestDir: "{app}"; Flags: ignoreversion

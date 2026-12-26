@@ -76,6 +76,10 @@ pub struct Disk {
     counted: std.Set<u64> = std.Set.new()
     link_owner: std.Map<u64, u32> = std.Map.new()
     link_groups: Vec<u32> = []
+    /// First known alias of each hard link group, so a removal does not scan every node.
+    alias_ix: std.Map<u64, u32> = std.Map.new()
+    /// Absolute folders the user asked Vein never to offer for removal.
+    protect: Vec<str> = []
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
     folders: u64 = 0
@@ -144,7 +148,10 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         let at = d.names.len().to_u32()
         d.names.push_bytes(b.names.view_range(kid.name_at.to_u64(), kid.name_at.to_u64() + kid.name_len.to_u64()))
         let c = kid.id.to_u64()
-        while d.nodes.len() <= c { d.nodes.push(Node {}) }
+        let need = c + 1
+        let extra = if need > d.nodes.len() { need - d.nodes.len() } else { 0 }
+        d.nodes.reserve(extra)
+        while d.nodes.len() < need { d.nodes.push(Node {}) }
         d.nodes[c] = Node {
             bytes: kid.bytes, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
             name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
@@ -179,6 +186,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
             d.nodes[ti].link_key = same_file.shared
             d.nodes[ti].link_bytes = same_file.bytes
             d.nodes[ti].link_type = same_file.type_ix
+            if (d.alias_ix.get(same_file.shared) ?? NONE) == NONE { d.alias_ix.insert(same_file.shared, target) }
             let owner = d.link_owner.get(same_file.shared) ?? NONE
             if owner != NONE {
                 let oi = owner.to_u64()
@@ -495,7 +503,7 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
     }
     // A surviving hard link keeps the bytes: the data is still on disk under that name.
     for r in released {
-        let next = find_alias(d, r.key)
+        let next = find_alias(mut d, r.key)
         if next != NONE {
             let ni = next.to_u64()
             d.nodes[ni].alias = false
@@ -506,18 +514,39 @@ pub fn Disk.remove(mut d: Disk, node: u32) {
     }
 }
 
-priv fn find_alias(d: Disk, key: u64) -> u32 {
+priv fn find_alias(mut d: Disk, key: u64) -> u32 {
+    let known = d.alias_ix.get(key) ?? NONE
+    if known != NONE {
+        let n = d.nodes[known.to_u64()]
+        if !n.dir && n.alias && n.link_key == key { return known }
+    }
     for j in 0..d.nodes.len() {
         let n = d.nodes[j]
-        if !n.dir && n.alias && n.link_key == key { return j.to_u32() }
+        if !n.dir && n.alias && n.link_key == key {
+            d.alias_ix.insert(key, j.to_u32())
+            return j.to_u32()
+        }
     }
     NONE
+}
+
+/// A protection rule as a comparable path: lower-case, forward slashes, no trailing slash.
+pub fn protect_key(rule: str) -> str {
+    let raw = std.text.lower(std.text.replace(rule, "\\", "/"))
+    if raw.len > 1 && raw.ends_with("/") { raw[0..raw.len - 1].clone() } else { raw }
 }
 
 /// True when `node` or a descendant is a linked worktree, the Trash category, or a linked marker.
 /// Protection must not depend on the active view or filter.
 pub fn Disk.is_protected(d: Disk, node: u32) -> bool {
     if node == 0 { return true }
+    if d.protect.len() > 0 {
+        let here = protect_key(d.path(node))
+        for rule in d.protect {
+            let p = protect_key(rule)
+            if p != "" && (here == p || here.starts_with("${p}/")) { return true }
+        }
+    }
     let stack: Vec<u32> = [node]
     while !stack.is_empty() {
         let at = stack[stack.len() - 1]
@@ -586,4 +615,3 @@ pub fn Disk.parent(d: Disk, node: u32) -> u32 { d.nodes[node.to_u64()].parent }
 pub fn Disk.is_dir(d: Disk, node: u32) -> bool { d.nodes[node.to_u64()].dir }
 pub fn Disk.files_in(d: Disk, node: u32) -> u64 { d.nodes[node.to_u64()].files }
 pub fn Disk.type_bytes(d: Disk, node: u32, t: u64) -> u64 { d.nodes[node.to_u64()].types[t] }
-pub fn Disk.identity_of(d: Disk, node: u32) -> FolderId { d.nodes[node.to_u64()].identity }
