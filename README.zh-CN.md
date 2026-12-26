@@ -24,17 +24,17 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.1.10.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.1.11.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.1.10 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+当前 v0.1.11 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
 ## 代码签名与校验
 
 Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation 的免费签名申请未通过，因此不宣称由 SignPath 或任何受信任发布者签名。所有 Release 由 GitHub Actions 从本仓库提交构建，请使用附带的 `SHA256SUMS.txt` 校验下载文件。
 
 - **签名状态、构建来源与校验**：[CODE_SIGNING.md](CODE_SIGNING.md)
-- **Privacy policy**：Vein 不收集、不上传遥测或使用数据；仅当用户主动触发 Git worktree 在线检查且本机有 `gh` 时，才通过本地 `gh` 查询 GitHub PR 状态。This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **Privacy policy**：Vein 不收集、不上传遥测或使用数据；启动时与用户手动检查更新时会请求 GitHub Release 元数据比较版本，仅当用户确认更新后才下载安装包并按发布页的 `SHA256SUMS.txt` 校验；仅当用户主动触发 Git worktree 在线检查且本机有 `gh` 时，才通过本地 `gh` 查询 GitHub PR 状态。This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## 截图
 
@@ -78,7 +78,7 @@ Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面�
 - Windows 10/11 x64，支持 Direct3D 12 / DirectComposition 的显卡
 - 构建需要 Blood 工具链（已在 `0.0.23` 验证）
 - 可选：`git`（本地 worktree 检查）、`gh`（GitHub PR 合并状态检查）
-- 运行时不需要联网；`pkg/ui` 及其依赖已 vendored 到 `third_party/blood/`
+- 联网仅用于 GitHub Release 元数据（启动更新检查）、用户确认后的安装包下载，以及可选的 `gh` PR 检查；`pkg/ui` 及其依赖已 vendored 到 `third_party/blood/`
 
 ## 构建与运行
 
@@ -88,13 +88,13 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.10 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.1.11 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
 
 单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.10
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.11
 ```
 
 推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。
@@ -173,11 +173,11 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 ```sh
 blood check                    # 0 错误
-blood test vein_tests.blood    # 51 项测试
+blood test vein_tests.blood    # 59 项测试
 blood build -o vein.exe
 ```
 
-- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、移除后子树清理与焦点上移、worktree/Trash 保护、路径/大小写规则、快捷键动作
+- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、移除后子树清理与焦点上移、worktree/Trash 保护、路径/大小写规则、快捷键动作、自更新版本与状态处理
 
 ## 目录
 
@@ -199,10 +199,12 @@ vein/
 ├── shots.blood         离屏帧导出（intro / flow）
 ├── worktrees.blood     Git worktree 检查与建议
 ├── recycle_win.c       Windows Shell C shim（IFileOperation + 长路径 PIDL、回收站打开/清空、拖放目标、文件夹选择器、盘符枚举、权限预检与 UAC 重开）
+├── update.blood        自更新状态、Release 版本比较与 FFI 封装
+├── update_win.c        Windows 更新工作线程（WinHTTP Release 查询、安装包下载、SHA-256 校验、启动安装器）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
 ├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
-├── vein_tests.blood    57 个测试
+├── vein_tests.blood    59 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md、upstream.md、screenshots/
@@ -233,7 +235,8 @@ vein/
 - worktree 在线检查依赖 PATH 中的 `git`/`gh`；未找到或网络不可用时对应状态显示为不完整，不阻塞扫描与清理
 - 盘符列表、文件夹选择器、拖放目标、回收站操作条与文件夹操作依赖 Windows Shell；打开/清空回收站、选择文件夹或定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
-- 界面与状态测试目前为 `vein_tests.blood` 57 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 更新检查需要访问 GitHub Releases；离线或检查失败时顶栏显示重试（启动检查保持静默），不阻塞扫描与清理
+- 界面与状态测试目前为 `vein_tests.blood` 59 项；vendored `pkg/ui` 自带测试未纳入默认运行
 - 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测、内容搜索与系统右键菜单
 - 仅提供 Windows 构建；Linux/其他平台未维护
 

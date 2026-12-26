@@ -24,17 +24,17 @@ Windows 10/11 x64 installers and executables are published on [Releases](https:/
 Every release includes `SHA256SUMS.txt` for verifying SHA-256 checksums:
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.1.10.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.1.11.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-Current v0.1.10 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
+Current v0.1.11 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
 
 ## Code signing and verification
 
 Vein releases currently have no Authenticode code signing. The SignPath Foundation application was not approved, so the project does not claim to be signed by SignPath or any trusted publisher. All releases are built by GitHub Actions from commits in this repository; verify downloaded files with the bundled `SHA256SUMS.txt`.
 
 - **Signing status, provenance, and verification**: [CODE_SIGNING.md](CODE_SIGNING.md)
-- **Privacy policy**: Vein does not collect or upload telemetry or usage data. Only when the user explicitly triggers the online Git worktree check and `gh` is available locally does it query GitHub PR status through the local `gh` CLI. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **Privacy policy**: Vein does not collect or upload telemetry or usage data. At startup and when the user checks for updates, Vein requests GitHub release metadata to compare the installed version; an installer is downloaded only after the user confirms Update and is verified against the release's `SHA256SUMS.txt`. When the user explicitly triggers the online Git worktree check and `gh` is available locally, it queries GitHub PR status through the local `gh` CLI. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## Screenshots
 
@@ -78,7 +78,7 @@ Vein is not a look-alike UI rewrite: it ports Leech's logic and UI code (`app`, 
 - Windows 10/11 x64 with a GPU that supports Direct3D 12 / DirectComposition
 - Blood toolchain to build (verified with `0.0.23`)
 - Optional: `git` (local worktree checks) and `gh` (GitHub PR merge-status checks)
-- No network access at runtime; `pkg/ui` and its dependencies are vendored under `third_party/blood/`
+- Network access is limited to GitHub release metadata (startup update check), optional installer download after confirmation, and optional `gh` PR checks; `pkg/ui` and its dependencies are vendored under `third_party/blood/`
 
 ## Build and run
 
@@ -88,13 +88,13 @@ cd vein
 blood check
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.1.10 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.1.11 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
 ```
 
 To stamp PE version information separately when building and running `vein.exe`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.10
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.1.11
 ```
 
 Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version information, generate `SHA256SUMS.txt`, and create a GitHub Release.
@@ -173,11 +173,11 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 
 ```sh
 blood check                    # 0 errors
-blood test vein_tests.blood    # 51 tests
+blood test vein_tests.blood    # 59 tests
 blood build -o vein.exe
 ```
 
-- Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, subtree cleanup and focus lifting after removal, worktree/Trash protection, path/case rules, and shortcut actions
+- Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, subtree cleanup and focus lifting after removal, worktree/Trash protection, path/case rules, shortcut actions, and self-update version/state handling
 
 ## Layout
 
@@ -199,10 +199,12 @@ vein/
 ├── shots.blood         offscreen frame export (intro / flow)
 ├── worktrees.blood     Git worktree checks and recommendations
 ├── recycle_win.c       Windows Shell C shim (IFileOperation + long-path PIDL walking, Recycle Bin open/empty, incoming and outgoing drop paths, folder picker, drive enumeration, permission preflight and UAC reopen)
+├── update.blood        self-update state, release version ordering, and FFI wrappers
+├── update_win.c        Windows update worker (WinHTTP release lookup, installer download, SHA-256 verification, installer launch)
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
 ├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
-├── vein_tests.blood    57 tests
+├── vein_tests.blood    59 tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
 ├── workspace.blood     workspace members
 ├── docs/               windows-feasibility.md, upstream.md, screenshots/
@@ -233,7 +235,8 @@ vein/
 - Online worktree checks rely on `git`/`gh` on `PATH`; if missing or offline, the corresponding status is marked incomplete and does not block scanning or cleanup.
 - The drive list, folder picker, drop target, Recycle Bin strip, and folder actions depend on the Windows Shell; failures to open or empty the Recycle Bin, pick a folder, or reveal items are shown in the UI.
 - Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
-- UI and state tests currently consist of 57 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- Update checks require access to GitHub Releases; offline or failed checks are shown as Retry in the header (and stay silent on startup) without blocking scanning or cleanup.
+- UI and state tests currently consist of 59 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
 - General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no duplicate detection, content search, or Windows context menu integration yet.
 - Windows builds only; Linux and other platforms are not maintained.
 

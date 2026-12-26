@@ -2,6 +2,13 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.11] - 2026-12-26
+
+### Added
+
+- 自更新：启动时与顶栏检查 GitHub 最新 Release；发现新版后显示更新按钮，下载安装包并按 `SHA256SUMS.txt` 校验，确认校验通过后静默安装并重启
+- 新增更新版本比较与状态测试（测试总数 58 → 59）
+
 ## [0.1.10] - 2026-12-26
 
 ### Added
@@ -119,7 +126,8 @@
 - **界面**：中英双语、3D 材质 HLSL 管线、离屏渲染与计时参数
 - **质量**：`blood check` 0 错误、41 项测试通过
 
-[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/TryWorld2026/vein/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/TryWorld2026/vein/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/TryWorld2026/vein/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/TryWorld2026/vein/compare/v0.1.7...v0.1.8

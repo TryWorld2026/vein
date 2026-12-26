@@ -2,7 +2,7 @@
 
 Vein currently does **not** provide Authenticode code signing. The project's application to the [SignPath Foundation](https://signpath.org/) was not approved, so releases do not contain a trusted publisher signature.
 
-Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.1.10).
+Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.1.11).
 
 ## Release provenance
 
