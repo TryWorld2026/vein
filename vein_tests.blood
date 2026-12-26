@@ -1095,3 +1095,30 @@ test "the Recycle Bin strip arms, empties and refreshes its totals" {
     a.take(.Failed { message: "recycle-open-failed" })
     assert !a.busy && a.note != ""
 }
+
+test "breadcrumb folded levels open, dismiss, and navigate" {
+    let d = Disk.new("/x", 0)
+    d.merge(one(0, 1, 0))
+    d.merge(one(1, 2, 0))
+    d.merge(one(2, 3, 0))
+    d.merge(one(3, 4, 0))
+    d.merge(one(4, NONE, 4_000_000))
+    let a = App { place: "/x", disk: move d }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.act(.Go(4))
+    let chain = trail_chain(a)
+    let mw = a.map_size().0
+    let visible = std.num.min(chain.len(), std.num.max(2u64, (trail_w(a, mw) / 122.0).to_u64()))
+    assert a.focus == 4 && chain.len() == 5 && visible == 2
+    a.act(.Folded(true))
+    assert a.folded
+    a.act(.Up)
+    assert !a.folded && a.focus == 4
+    a.act(.Folded(true))
+    a.act(.Go(2))
+    assert !a.folded && a.focus == 2
+    a.act(.Folded(true))
+    a.act(.Pick(4))
+    assert !a.folded && a.focus == 2 && a.picked.is_some()
+}

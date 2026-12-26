@@ -53,23 +53,26 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, .CopyPath)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
-    v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
-        v.col("left", ui.Box { w: .Fixed(mw + PAD), h: .Fill, pad: ui.Insets { left: PAD } }) { mut v =>
-            crumbs(a, mut v, mw)
-            v.stack("map", ui.Box { w: .Fixed(mw), h: .Fixed(mh), style: v.style(ui.Style { clip_children: true }) }) { mut v => map(a, mut v, mw, mh) }
-            v.on_input() { move e =>
-                match e.kind {
-                    .Move => .Send(.Hover { x: e.x, y: e.y })
-                    .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
-                    .Cancel => .Send(.Leave)
-                    .Leave => .Send(.Leave)
-                    .Down { button: .Left, .. } => if e.mods.ctrl || e.mods.cmd { .Send(.SelectAt { x: e.x, y: e.y }) } else { .Send(.Press { x: e.x, y: e.y }) }
-                    _ => .Pass
+    v.stack("shell", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed(mw + PAD), h: .Fill, pad: ui.Insets { left: PAD } }) { mut v =>
+                crumbs(a, mut v, mw)
+                v.stack("map", ui.Box { w: .Fixed(mw), h: .Fixed(mh), style: v.style(ui.Style { clip_children: true }) }) { mut v => map(a, mut v, mw, mh) }
+                v.on_input() { move e =>
+                    match e.kind {
+                        .Move => .Send(.Hover { x: e.x, y: e.y })
+                        .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
+                        .Cancel => .Send(.Leave)
+                        .Leave => .Send(.Leave)
+                        .Down { button: .Left, .. } => if e.mods.ctrl || e.mods.cmd { .Send(.SelectAt { x: e.x, y: e.y }) } else { .Send(.Press { x: e.x, y: e.y }) }
+                        _ => .Pass
+                    }
                 }
+                foot(a, mut v, mw)
             }
-            foot(a, mut v, mw)
+            panel(a, mut v)
         }
-        panel(a, mut v)
+        if a.folded { fold_menu(a, mut v, mw) }
     }
 }
 
@@ -144,7 +147,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
     v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: buttons } }) { mut v =>
         let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
-        let trail = w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
+        let trail = trail_w(a, w)
         v.stack("wordmark", ui.Box { w: .Fixed(brand), h: .Fixed(44.0) }) { mut v =>
             let wide = w > 720.0
             let s: f32 = if wide { 32.0 } else { 23.0 }
@@ -226,7 +229,13 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
-priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
+priv fn trail_w(a: App, w: f32) -> f32 {
+    let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
+    let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
+    w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
+}
+
+fn trail_chain(a: App) -> Vec<u32> {
     let end = a.focus
     if a.flow.open && !a.flow.layers.is_empty() && a.flow.pinned != NONE {
         let last: view Layer = a.flow.layers[a.flow.layers.len() - 1]
@@ -235,22 +244,87 @@ priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
     let chain: Vec<u32> = [end]
     while chain[chain.len() - 1] != 0 { chain.push(a.disk.parent(chain[chain.len() - 1])) }
     chain.reverse()
+    move chain
+}
+
+priv fn root_name(a: App) -> str {
+    if a.whole { if a.disk.root.len() == 3 { a.disk.root[0..2].clone() } else { tr(a, "此电脑", "This PC") } }
+    else if a.place == "~" { "~" } else { a.disk.name(0) }
+}
+
+priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
+    let chain = trail_chain(a)
     let size: f32 = if w > 400.0 { 15.0 } else { 12.0 }
     let link = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), color: .Some(ink(BONE, 0.78)), hover_color: .Some(ink(BONE, 1.0)), radius: 6.0, pad: ui.Insets.xy(6.0, 4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(LIFTED, 1.0)) })
     let here = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), color: .Some(ink(BONE, 0.95)), pad: ui.Insets.xy(6.0, 4.0) })
     let visible = std.num.min(chain.len(), std.num.max(2u64, (w / 122.0).to_u64()))
-    let each = (w - 12.0) / visible.to_f32() - 26.0
-    let face = ui.Font.sized(size, ui.FACE_SEMIBOLD)
-    let root = if a.whole { if a.disk.root.len() == 3 { a.disk.root[0..2].clone() } else { tr(a, "此电脑", "This PC") } } else if a.place == "~" { "~" } else { a.disk.name(0) }
-    v.button_styled("root", if a.whole { root } else { fit(mut v, root, each, face, .Middle) }, link, .Go(0))
     let first = chain.len() - visible + 1
+    let folded = first > 1
+    let each = (w - 12.0) / visible.to_f32() - 26.0 - (if folded { 8.0 } else { 0.0 })
+    let face = ui.Font.sized(size, ui.FACE_SEMIBOLD)
+    let root = root_name(a)
+    v.button_styled("root", if a.whole { root } else { fit(mut v, root, each, face, .Middle) }, link, .Go(0))
+    let dots = v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink(BONE, 0.56)), hover_color: .Some(ink(BONE, 1.0)), radius: 6.0, pad: ui.Insets.xy(4.0, 4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(LIFTED, 1.0)) })
     for i in first..chain.len() {
         let short = fit(mut v, a.disk.name(chain[i]), each, face, .Middle)
-        v.text("sep$i", if i > 1 && i == first { "… ›" } else { "›" }, font(mut v, size, ui.FACE_REGULAR, 0.3))
+        if folded && i == first {
+            v.button_styled("fold", "… ›", dots, .Folded(!a.folded))
+        } else {
+            v.text("sep$i", "›", font(mut v, size, ui.FACE_REGULAR, 0.3))
+        }
         if chain[i] == a.focus && i + 1 == chain.len() { v.text("here", short, here) }
         else {
             let action: Msg = if !a.browse && a.disk.item_at(chain[i]).is_some() && a.disk.bloat(chain[i]) > 0 { .Pick(chain[i]) } else { .Go(chain[i]) }
             v.button_styled("c$i", short, if i + 1 == chain.len() { here } else { link }, move action)
+        }
+    }
+}
+
+/// The folded path levels, listed under the breadcrumb's ellipsis.
+priv fn fold_menu(a: App, mut v: ui.View<Msg>, w: f32) {
+    let chain = trail_chain(a)
+    let trail = trail_w(a, w)
+    let visible = std.num.min(chain.len(), std.num.max(2u64, (trail / 122.0).to_u64()))
+    let first = chain.len() - visible + 1
+    if first <= 1 { return }
+    let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
+    let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
+    let size: f32 = if trail > 400.0 { 15.0 } else { 12.0 }
+    let each = (trail - 12.0) / visible.to_f32() - 26.0 - 8.0
+    let root = root_name(a)
+    let semibold = ui.Font.sized(size, ui.FACE_SEMIBOLD)
+    let root_label = if a.whole { root } else { fit(mut v, root, each, semibold, .Middle) }
+    let root_w = v.measure_text(root_label, ui.Font.sized(size, ui.FACE_MEDIUM)) + 12.0
+    let raw_x = PAD + buttons + brand + 4.0 + root_w + 2.0
+    let menu_w = std.num.min(340.0, std.num.max(200.0, w - 2.0 * PAD))
+    let x = std.num.clamp(raw_x, PAD, std.num.max(PAD, a.w - menu_w - PAD))
+    let count = first - 1
+    let row_h: f32 = 32.0
+    let gap: f32 = 2.0
+    let content_h = count.to_f32() * row_h + (count - 1).to_f32() * gap
+    let menu_h = std.num.min(content_h + 12.0, 320.0)
+    let bg = v.style(ui.Style { bg: .Some(ink(0x1a1416, 0.98)), border_w: 1.0, border: .Some(ink(LIFTED, 1.0)), radius: 8.0 })
+    let row_style = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ink(LIFTED, 1.0)), pad: ui.Insets.xy(8.0, 0.0) })
+    v.stack("foldLayer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.rect("dismiss", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.Folded(false))
+        v.decorative()
+        v.stack("placed", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 48.0 } }) { mut v =>
+            v.col("foldMenu", ui.Box { w: .Fixed(menu_w), h: .Fixed(menu_h), pad: ui.Insets.all(6.0), style: bg, gap: gap }) { mut v =>
+                v.scroll("levels", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    for i in 1..first {
+                        let node = chain[i]
+                        let action: Msg = if !a.browse && a.disk.item_at(node).is_some() && a.disk.bloat(node) > 0 { .Pick(node) } else { .Go(node) }
+                        v.row_ix(node.to_u64(), ui.Box { w: .Fill, h: .Fixed(row_h), align: .Center, gap: 6.0, style: row_style }) { mut v =>
+                            v.on_click(move action)
+                            let name = fit(mut v, a.disk.name(node), menu_w - 44.0, semibold, .Middle)
+                            v.text("name", name, font(mut v, 13.0, ui.FACE_MEDIUM, 0.94))
+                            v.space()
+                            v.text("arrow", "›", font(mut v, 12.0, ui.FACE_REGULAR, 0.45))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -286,8 +360,9 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         let r = carry(c.at, from, to)
         let k = alpha * c.seen
         if k < 0.01 || !on_map(r, full) { continue }
+        let hot = a.hover == Option.Some(c.top) && c.node != REST
         if a.dressed {
-            let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
+            let _ = v.paint_rect(vessel_mark(c, r, k, hot, a.picked == Option.Some(c.node), a.time))
         } else {
             let fill: u32 = if c.group { if c.node == REST { 0x0f0a0c } else { 0x1c1417 } } else if c.level > 0.004 { 0x5a141c } else { 0x241a1d }
             let hot = a.picked == Option.Some(c.node) || (a.hover == Option.Some(c.top) && c.node != REST)

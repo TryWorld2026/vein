@@ -19,7 +19,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
-    Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
+    Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
     PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash }
 
@@ -63,6 +63,8 @@ pub struct App {
     reviews: std.Map<u32, Review> = std.Map.new()
     checking: Option<u32> = .None
     page: u64 = 0
+    /// The breadcrumb's folded path levels are open.
+    folded: bool = false
     cells: Vec<Cell> = []
     past: Vec<Cell> = []
     /// Where the inner of the two folders sits on the map of the outer one.
@@ -369,6 +371,7 @@ fn App.page_size(a: App) -> u64 {
 /// Moves the map to `node`, a folder inside or around the current one.
 fn App.go(mut a: App, node: u32) {
     a.armed = false
+    a.folded = false
     if node == a.focus { a.restack(); return }
     let full = a.map_rect()
     let old = a.focus
@@ -409,6 +412,7 @@ fn App.target(a: App, x: f32, y: f32) -> Option<u64> {
 
 fn App.filter_changed(mut a: App) {
     a.armed = false
+    a.folded = false
     a.picked = .None
     a.hover = .None
     a.note = ""
@@ -555,6 +559,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.filter_changed()
         }
         .Sort => { a.oldest = !a.oldest; a.collect_results() }
+        .Folded(on) => { a.folded = on }
         .Page(next) => {
             if a.browse {
                 if next && (a.page + 1) * browse_rows(a) < a.big_files.len() { a.page += 1 }
@@ -633,6 +638,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.go(node)
         }
         .Up => {
+            if a.folded { a.folded = false; return }
             if a.picked is .Some(_) { a.picked = .None; a.armed = false; a.note = ""; a.needs_admin = false; return }
             a.go(a.disk.parent(a.focus))
         }
@@ -671,6 +677,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if !(a.browse || node == a.focus) && a.disk.bloat(node) == 0 { return }
             if a.browse && a.disk.bytes(node) == 0 { return }
             a.armed = false
+            a.folded = false
             // Keep the map and result page in place when inspecting a row.
             a.picked = .Some(node)
             a.note = ""
@@ -772,6 +779,7 @@ fn App.begin_scan(mut a: App, root: str) {
     a.cells.clear()
     a.past.clear()
     a.big_files.clear()
+    a.folded = false
     a.jobs.push(.Scan)
 }
 
