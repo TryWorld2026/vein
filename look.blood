@@ -143,6 +143,31 @@ priv fn control_off(mut v: ui.View<Msg>, on: bool, off: bool) -> ui.StyleId {
     })
 }
 
+priv fn update_width(a: App) -> f32 { if a.chinese { 64.0 } else { 90.0 } }
+
+priv fn update_label(a: App) -> str {
+    match a.update.stage {
+        .Checking => tr(a, "检查中", "Checking"),
+        .Available => tr(a, "更新", "Update"),
+        .Downloading => tr(a, "下载中", "Downloading"),
+        .Installing => tr(a, "安装中", "Installing"),
+        .Latest => tr(a, "已是最新", "Up to date"),
+        .Failed => tr(a, "重试", "Retry"),
+        _ => tr(a, "检查更新", "Updates"),
+    }
+}
+
+priv fn update_control(mut v: ui.View<Msg>, stage: UpdateStage, blocked: bool) -> ui.StyleId {
+    if stage == .Available && !blocked {
+        return v.style(ui.Style {
+            font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
+            color: .Some(ink(BONE, 1.0)), hover_color: .Some(ink(BONE, 1.0))
+            bg: .Some(ink(FRESH, 1.0)), hover_bg: .Some(ink(0xf0223c, 1.0))
+        })
+    }
+    control_off(mut v, stage == .Latest, blocked)
+}
+
 priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
     v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: buttons } }) { mut v =>
@@ -172,6 +197,10 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             v.button_box("flow", "3D", .Fixed(60.0), .Fixed(26.0), control(mut v, a.flow.open), .ThreeD(true))
         }
         if !a.busy { v.button_box("scan", tr(a, "重扫", "Rescan"), .Fixed(72.0), .Fixed(26.0), control(mut v, false), .Rescan) }
+        let working = a.update.stage == .Checking || a.update.stage == .Downloading || a.update.stage == .Installing
+        let blocked = working || (a.update.stage == .Available && a.busy && !a.reading)
+        let update_msg: Msg = if a.update.stage == .Available { .InstallUpdate } else { .CheckUpdate }
+        v.button_box("update", update_label(a), .Fixed(update_width(a)), .Fixed(26.0), update_control(mut v, a.update.stage, blocked), update_msg)
         v.button_box("lang", if a.chinese { "EN" } else { "中文" }, .Fixed(44.0), .Fixed(26.0), control(mut v, false), .Lang)
     }
     v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 6.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
@@ -232,7 +261,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
 priv fn trail_w(a: App, w: f32) -> f32 {
     let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
     let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
-    w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
+    w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0 - update_width(a) - 4.0
 }
 
 fn trail_chain(a: App) -> Vec<u32> {
@@ -462,7 +491,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             return
         }
             let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "清理：只看 15 类可重建内容 · 红色表示可清理占比", "Cleanup: 15 rebuildable kinds only; red is the cleanable share") }
-        let right = if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
+        let right = if a.update.message != "" { a.update.message.clone() } else if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
         // Describe the same target that a click opens.
         if a.browse { left = tr(a, "浏览：显示全部文件 · 点击文件夹进入 · Ctrl+点击可移除 · 红色只是可清理占比", "Browse: all files · click folders to open · Ctrl+click to remove; red is just cleanable share") }
         else if a.filters.trees { left = tr(a, "树：只读检查 Git worktree 分支与 PR · 不会移动文件", "Trees: read-only Git worktree and PR check · no files are moved") }

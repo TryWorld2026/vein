@@ -1122,3 +1122,26 @@ test "breadcrumb folded levels open, dismiss, and navigate" {
     a.act(.Pick(4))
     assert !a.folded && a.focus == 2 && a.picked.is_some()
 }
+
+test "the updater offers only newer releases and keeps failures out of silent checks" {
+    assert version_newer("v0.2.0", "0.1.10")
+    assert version_newer("0.1.10", "0.0.23.0")
+    assert !version_newer("v0.1.10", "0.1.10")
+    assert !version_newer("v0.1.9", "0.1.10")
+    let a = with_item(.Node)
+    a.take(.UpdateChecked { tag: "v0.2.0", code: 0, current: "0.1.10" })
+    assert a.update.stage == .Available && a.update.message.contains("v0.2.0")
+    a.act(.InstallUpdate)
+    assert a.update.stage == .Downloading && a.jobs.len() == 1 && (a.jobs[0] is .UpdatePrepare { .. })
+    a.take(.UpdatePrepared { tag: "v0.2.0", code: -8 })
+    assert a.update.stage == .Failed && a.update.message.contains("SHA-256")
+    a.act(.CheckUpdate)
+    assert a.update.stage == .Checking && a.jobs.len() == 2
+    a.take(.UpdateChecked { tag: "v0.2.0", code: 0, current: "0.2.0" })
+    assert a.update.stage == .Latest && a.update.message == ""
+    let b = with_item(.Node)
+    b.begin_update(true)
+    assert b.update.stage == .Checking && b.update.message == ""
+    b.take(.UpdateChecked { tag: "", code: -1, current: "0.2.0" })
+    assert b.update.stage == .Idle && b.update.message == ""
+}

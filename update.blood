@@ -1,0 +1,94 @@
+/// Self-update: release lookup, version ordering, and verified installer download.
+/// The network and installer work runs in update_win.c on the worker thread.
+namespace vein
+
+@target(os: "windows")
+pub shareable extern service UpdateHost {
+    fn version(@ptr out: [u16], cap: i32) -> i32 = "blood_vein_self_version";
+    fn latest(@ptr out: [u16], cap: i32) -> i32 = "blood_vein_update_latest";
+    fn prepare(@ptr tag: [u16]) -> i32 = "blood_vein_update_prepare";
+    fn install(@ptr tag: [u16]) -> i32 = "blood_vein_update_install";
+}
+
+@derive(Copy, Eq) pub enum UpdateStage { Idle, Checking, Available, Downloading, Installing, Latest, Failed }
+
+pub struct Update {
+    stage: UpdateStage = .Idle
+    /// The GitHub release tag, when one is known.
+    tag: str = ""
+    /// Footer status; empty when a silent startup check found nothing.
+    message: str = ""
+    /// The current check was started at launch rather than by the user.
+    silent: bool = false
+    /// The startup check has been queued once for this window.
+    checked: bool = false
+    /// Last updater error code, kept so a language switch can rewrite the message.
+    fail: i32 = 0
+}
+
+/// Reads the stamped version resource of the running executable.
+pub fn self_version() -> str needs { UpdateHost } {
+    let buf: buf<u16> = std.buf.filled<u16>(64, 0u16)
+    let out: [u16] = std.buf.slice_mut<u16>(mut buf, 0, 64)
+    let code = UpdateHost.version(out, 64)
+    if code != 0 { return "0.0.0" }
+    let units: [u16] = std.buf.slice_mut<u16>(mut buf, 0, 64)
+    let n: u64 = 0
+    while n < 64 && units[n] != 0 { n += 1 }
+    if n == 0 { return "0.0.0" }
+    std.utf16.utf16_to_utf8_lossy(units[0..n])
+}
+
+/// The newest published release tag, or an empty string with a negative error code.
+pub fn latest_tag() -> (str, i32) needs { UpdateHost } {
+    let buf: buf<u16> = std.buf.filled<u16>(128, 0u16)
+    let out: [u16] = std.buf.slice_mut<u16>(mut buf, 0, 128)
+    let code = UpdateHost.latest(out, 128)
+    if code != 0 { return ("", code) }
+    let units: [u16] = std.buf.slice_mut<u16>(mut buf, 0, 128)
+    let n: u64 = 0
+    while n < 128 && units[n] != 0 { n += 1 }
+    if n == 0 { return ("", -4) }
+    (std.utf16.utf16_to_utf8_lossy(units[0..n]), 0)
+}
+
+/// Downloads the release installer and checks it against SHA256SUMS.txt.
+pub fn prepare_update(tag: str) -> i32 needs { UpdateHost } {
+    let wide = win_wide(tag)
+    UpdateHost.prepare(wide.view_of())
+}
+
+/// Starts the verified silent installer. The caller closes the window afterwards.
+pub fn install_update(tag: str) -> i32 needs { UpdateHost } {
+    let wide = win_wide(tag)
+    UpdateHost.install(wide.view_of())
+}
+
+pub fn tag_label(tag: str) -> str {
+    if tag == "" { return "" }
+    if tag.starts_with("v") || tag.starts_with("V") { tag.clone() } else { "v$tag" }
+}
+
+fn version_parts(v: str) -> [u64; 4] {
+    let out: [u64; 4] = [0, 0, 0, 0]
+    let text = if v.starts_with("v") || v.starts_with("V") { v[1..v.len()].clone() } else { v.clone() }
+    let i: u64 = 0
+    for part in text.split(".") {
+        if i >= 4 { break }
+        let n = try { std.num.parse_u64(part.trim())? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        out[i] = n
+        i += 1
+    }
+    out
+}
+
+/// True when `latest` is a strictly newer major.minor.patch version than `current`.
+pub fn version_newer(latest: str, current: str) -> bool {
+    let l = version_parts(latest)
+    let c = version_parts(current)
+    for i in 0..4 {
+        if l[i] > c[i] { return true }
+        if l[i] < c[i] { return false }
+    }
+    false
+}

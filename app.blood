@@ -14,14 +14,14 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash, UpdateCheck, UpdatePrepare { tag: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 }, UpdateChecked { tag: str, code: i32, current: str }, UpdatePrepared { tag: str, code: i32 } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
-    PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash }
+    PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -110,11 +110,70 @@ pub struct App {
     empty_armed: bool = false
     /// The language or the folder changed; write settings at the end of the turn.
     save_requested: bool = false
+    /// Self-update check, download, and installer hand-off.
+    update: Update = Update {}
 }
 
 /// The choices that survive a restart.
 pub fn App.settings(a: App) -> Settings {
     Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32() }
+}
+
+/// Why the updater failed, in the interface language.
+fn update_error(a: App, code: i32) -> str {
+    if code == -1 { return tr(a, "无法连接更新服务器", "Cannot reach the update server") }
+    if code == -2 { return tr(a, "更新服务器返回错误", "The update server returned an error") }
+    if code == -3 { return tr(a, "未找到发布版本", "No release found") }
+    if code == -4 { return tr(a, "版本信息无效", "Invalid release version") }
+    if code == -5 { return tr(a, "未找到安装包", "Installer asset missing") }
+    if code == -6 { return tr(a, "未找到校验文件", "SHA256SUMS.txt is missing or invalid") }
+    if code == -7 { return tr(a, "下载安装包失败", "Could not download the installer") }
+    if code == -8 { return tr(a, "SHA-256 校验失败", "SHA-256 verification failed") }
+    if code == -9 { return tr(a, "无法启动安装程序", "Could not start the installer") }
+    if code == -10 { return tr(a, "无法写入临时文件", "Could not write the update files") }
+    tr(a, "更新失败（错误 $code）", "Update failed (error $code)")
+}
+
+/// Rewrites the current update status so a language switch does not leave the old wording.
+pub fn App.update_words(mut a: App) {
+    let tag = tag_label(a.update.tag)
+    a.update.message = match a.update.stage {
+        .Checking => if a.update.silent { "" } else { tr(a, "正在检查更新…", "Checking for updates…") }
+        .Available => tr(a, "发现新版本 $tag", "Update $tag available")
+        .Downloading => tr(a, "正在下载更新 $tag…", "Downloading $tag…")
+        .Installing => tr(a, "正在启动安装程序…", "Starting the installer…")
+        .Failed => { let why = update_error(a, a.update.fail); tr(a, "更新失败：$why", "Update failed: $why") }
+        _ => ""
+    }
+}
+
+/// Queues a release lookup. Silent checks leave the footer alone unless there is an update.
+pub fn App.begin_update(mut a: App, silent: bool) {
+    if a.update.stage == .Checking || a.update.stage == .Downloading || a.update.stage == .Installing { return }
+    a.update.checked = true
+    a.update.silent = silent
+    a.update.stage = .Checking
+    a.update.tag = ""
+    a.update.fail = 0
+    a.update_words()
+    a.jobs.push(.UpdateCheck)
+}
+
+/// Marks the updater as failed with a code and rewrites its message.
+pub fn App.update_install_failed(mut a: App, code: i32) {
+    a.update.stage = .Failed
+    a.update.fail = code
+    a.update_words()
+}
+
+/// Queues the verified installer download for the offered release.
+pub fn App.begin_install(mut a: App) {
+    if a.update.stage != .Available || a.update.tag == "" { return }
+    if a.busy && !a.reading { return }
+    a.update.stage = .Downloading
+    a.update.fail = 0
+    a.update_words()
+    a.jobs.push(.UpdatePrepare { tag: a.update.tag.clone() })
 }
 
 /// Opens a folder chosen by the picker or dropped on the window.
@@ -305,6 +364,37 @@ pub fn App.take(mut a: App, move done: Done) {
                 a.note = tr(a, "无法以管理员身份打开（错误 $code）。", "Could not reopen as administrator (error $code).")
             }
         }
+        .UpdateChecked { tag, code, current } => {
+            if code != 0 {
+                if a.update.silent {
+                    a.update.stage = .Idle
+                    a.update.fail = 0
+                } else {
+                    a.update.stage = .Failed
+                    a.update.fail = code
+                }
+                a.update_words()
+                return
+            }
+            a.update.tag = tag.clone()
+            if version_newer(tag, current) {
+                a.update.stage = .Available
+            } else {
+                a.update.stage = .Latest
+            }
+            a.update.fail = 0
+            a.update_words()
+        }
+        .UpdatePrepared { tag, code } => {
+            if code != 0 {
+                a.update_install_failed(code)
+                return
+            }
+            a.update.tag = tag.clone()
+            a.update.stage = .Installing
+            a.update.fail = 0
+            a.update_words()
+        }
     }
 }
 
@@ -428,7 +518,7 @@ pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
     if a.busy {
         match msg {
-            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan => {}
+            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan | .CheckUpdate | .InstallUpdate => {}
             _ => return,
         }
     }
@@ -439,12 +529,12 @@ pub fn App.act(mut a: App, msg: Msg) {
                 return
             }
             .OpenFolder | .CopyPath => return
-            .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail => {}
+            .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail | .CheckUpdate | .InstallUpdate => {}
             _ => a.bulk = Bulk {}
         }
     }
     match msg {
-        .Lang => { a.chinese = !a.chinese; a.note = ""; a.needs_admin = false; a.save_requested = true }
+        .Lang => { a.chinese = !a.chinese; a.note = ""; a.needs_admin = false; a.save_requested = true; a.update_words() }
         .PickFolder => {
             if a.busy || a.reading { return }
             a.picking = true
@@ -731,6 +821,17 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.busy = true
             a.armed = false
             a.jobs.push(.OpenFolder { path: if node == 0 { a.disk.root.clone() } else { a.disk.path(node) } })
+        }
+        .CheckUpdate => {
+            if a.update.stage == .Checking || a.update.stage == .Downloading || a.update.stage == .Installing { return }
+            a.begin_update(false)
+        }
+        .InstallUpdate => {
+            if a.update.stage == .Available {
+                a.begin_install()
+            } else if a.update.stage != .Checking && a.update.stage != .Downloading && a.update.stage != .Installing {
+                a.begin_update(false)
+            }
         }
         .Rescan => {
             if a.busy { return }
