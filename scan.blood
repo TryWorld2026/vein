@@ -120,7 +120,7 @@ pub struct Scan {
 
 pub fn Scan.new() -> Scan {
     Scan {
-        todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.unbounded<Batch>()
+        todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.new<Batch>(64)
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
         idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
     }
@@ -145,6 +145,12 @@ pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sy
 
 /// Waits for the next batch. Nothing once the scan is over.
 pub fn Scan.next(s: Scan) -> Option<Batch> { try { .Some(s.found.recv()?) } catch { std.sync.ChannelClosed {} => .None } }
+
+/// Drops every batch still queued until the workers finish, so a bounded channel cannot leave
+/// them blocked when the consumer stops early.
+pub fn Scan.drain(s: Scan) {
+    while s.next() is .Some(batch) { let _ = move batch }
+}
 
 /// Merges what the workers found so far into `d`, for at most `budget_ns`. False once the scan is
 /// over and merged.

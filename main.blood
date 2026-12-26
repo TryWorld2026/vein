@@ -408,6 +408,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
         let reader = fork { scan.run(root) }
         again = turn(mut app, mut sh, mut scene, scan, jobs, reviews, updates, results)
         scan.cancel()
+        scan.drain()
         reader.join_ok()
     }
     again
