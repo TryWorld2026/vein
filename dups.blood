@@ -1,0 +1,314 @@
+/// Finds files with the same content: a scan collects every file's size, size groups with more
+/// than one name are hashed with SHA-256, and only equal hashes become a duplicate group.
+namespace vein
+
+@derive(Copy, Eq) pub enum DupPhase { Idle, Scanning, Ready }
+
+/// One file inside a duplicate group, with every hard link name that reaches its blocks.
+pub struct DupFile { pub paths: Vec<str> = [], pub bytes: u64, pub identity: FolderId }
+
+/// Files that have the same content. Every file has the same length, `bytes`.
+pub struct DupGroup { pub bytes: u64, pub files: Vec<DupFile> }
+
+pub struct DupReport {
+    pub groups: Vec<DupGroup> = []
+    pub files: u64 = 0
+    pub candidates: u64 = 0
+    pub elapsed_ms: u64 = 0
+}
+
+/// What the duplicates view holds: the last result, which group is open, and cleanup progress.
+pub struct DupState {
+    pub phase: DupPhase = .Idle
+    pub groups: Vec<DupGroup> = []
+    pub files: u64 = 0
+    pub candidates: u64 = 0
+    pub waste: u64 = 0
+    pub elapsed_ms: u64 = 0
+    pub page: u64 = 0
+    /// Index of the group whose files are shown, if any.
+    pub open: Option<u64> = .None
+    /// Index of the file in the open group that stays.
+    pub keep: u64 = 0
+    pub armed: bool = false
+    pub pending: u64 = 0
+    pub moved: u64 = 0
+    pub failed: u64 = 0
+}
+
+pub fn DupGroup.waste(g: DupGroup) -> u64 {
+    if g.files.len() < 2 { return 0 }
+    g.bytes * (g.files.len() - 1)
+}
+
+pub fn DupGroup.title(g: DupGroup) -> str {
+    if g.files.is_empty() || g.files[0].paths.is_empty() { return "" }
+    base_name(g.files[0].paths[0])
+}
+
+/// How many paths are removed when `keep` is the copy that stays.
+pub fn DupGroup.remove_count(g: DupGroup, keep: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..g.files.len() {
+        if i != keep { n += g.files[i].paths.len() }
+    }
+    n
+}
+
+pub fn DupState.total_waste(s: DupState) -> u64 {
+    let total: u64 = 0
+    for g in s.groups { total += g.waste() }
+    total
+}
+
+pub fn DupState.count_files(s: DupState) -> u64 {
+    let n: u64 = 0
+    for g in s.groups { n += g.files.len() }
+    n
+}
+
+fn base_name(path: str) -> str {
+    let end = path.len
+    while end > 0 && (path.byte(end - 1) == '/' || path.byte(end - 1) == '\\') { end -= 1 }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '/' && path.byte(start - 1) != '\\' { start -= 1 }
+    path[start..end].clone()
+}
+
+/// The folder part of a path, with the separator it used.
+pub fn folder_of(path: str) -> str {
+    let end = path.len
+    while end > 0 && (path.byte(end - 1) != '/' && path.byte(end - 1) != '\\') { end -= 1 }
+    if end == 0 { return "" }
+    path[0..end - 1].clone()
+}
+
+/// Accumulates the files of one scan without keeping paths for sizes that appear once.
+pub struct DupScan {
+    priv first: std.Map<u64, DupFile>
+    priv buckets: Vec<Vec<DupFile>>
+    priv index: std.Map<u64, u64>
+    priv keys: std.Map<u64, bool>
+    /// Extra hard link names of files already counted under their first name.
+    priv links: std.Map<u64, Vec<str>>
+    priv files: u64
+}
+
+pub fn DupScan.new() -> DupScan {
+    DupScan { first: std.Map.new(), buckets: [], index: std.Map.new(), keys: std.Map.new(), links: std.Map.new(), files: 0 }
+}
+
+pub fn DupScan.files(s: DupScan) -> u64 { s.files }
+
+/// Adds one scanned file. Zero-byte files are ignored: emptying them frees nothing. Hard links
+/// share one identity, so only the first name of a hard link group is kept.
+pub fn DupScan.add(mut s: DupScan, move hit: FileHit) {
+    if hit.bytes == 0 { return }
+    if hit.identity.ino != 0 {
+        let key = hit.identity.ino ^ (hit.identity.device << 32) ^ (hit.identity.device >> 32)
+        if s.keys.contains(key) {
+            if s.links.contains(key) {
+                let list = s.links.remove(key)
+                if list is .Some(found) {
+                    found.push(move hit.path)
+                    s.links.insert(key, move found)
+                }
+            } else {
+                let list: Vec<str> = []
+                list.push(move hit.path)
+                s.links.insert(key, move list)
+            }
+            return
+        }
+        s.keys.insert(key, true)
+    }
+    s.files += 1
+    let size = hit.bytes
+    let names: Vec<str> = []
+    names.push(move hit.path)
+    let f = DupFile { paths: move names, bytes: size, identity: hit.identity }
+    let at = s.index.get(size) ?? NONE_U64
+    if at != NONE_U64 {
+        s.buckets[at].push(move f)
+        return
+    }
+    if s.first.contains(size) {
+        let old = s.first.remove(size)
+        if old is .Some(first_file) {
+            let pair: Vec<DupFile> = []
+            pair.push(move first_file)
+            pair.push(move f)
+            let ix = s.buckets.len()
+            s.buckets.push(move pair)
+            s.index.insert(size, ix)
+        }
+        return
+    }
+    s.first.insert(size, move f)
+}
+
+pub fn DupScan.add_batch(mut s: DupScan, move files: Vec<FileHit>) {
+    for f in move files { s.add(move f) }
+}
+
+/// Hashes every same-size candidate and returns the equal-content groups, largest waste first.
+pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
+    let pool: std.Map<u64, DupGroup> = std.Map.new()
+    let by_waste: std.Map<u64, Vec<u64>> = std.Map.new()
+    let groups: Vec<DupGroup> = []
+    for item in mut s.buckets {
+        let bucket = std.mem.replace(mut item, [])
+        let by_hash: std.Map<str, Vec<DupFile>> = std.Map.new()
+        for f in move bucket {
+            let hash = file_hash(f.paths[0])
+            if hash is .Some(h) {
+                if by_hash.contains(h) {
+                    let list = by_hash.remove(h)
+                    if list is .Some(found) {
+                        found.push(move f)
+                        by_hash.insert(h, move found)
+                    }
+                } else {
+                    let list: Vec<DupFile> = []
+                    list.push(move f)
+                    by_hash.insert(h, move list)
+                }
+            }
+        }
+        for h in by_hash.keys() {
+            let found = by_hash.remove(h)
+            if found is .Some(files) {
+                if files.len() >= 2 {
+                    let bytes = files[0].bytes
+                    for f in mut files {
+                        let id = f.identity
+                        if id.ino != 0 {
+                            let key = id.ino ^ (id.device << 32) ^ (id.device >> 32)
+                            if s.links.contains(key) {
+                                let extra = s.links.remove(key)
+                                if extra is .Some(names) {
+                                    for p in move names { f.paths.push(move p) }
+                                }
+                            }
+                        }
+                    }
+                    groups.push(DupGroup { bytes, files: move files })
+                }
+            }
+        }
+    }
+    let next: u64 = 0
+    for g in move groups {
+        let w = g.waste()
+        let at = next
+        next += 1
+        pool.insert(at, move g)
+        if by_waste.contains(w) {
+            let list = by_waste.remove(w)
+            if list is .Some(found) {
+                found.push(at)
+                by_waste.insert(w, move found)
+            }
+        } else {
+            let list: Vec<u64> = []
+            list.push(at)
+            by_waste.insert(w, move list)
+        }
+    }
+    let weights = by_waste.keys()
+    weights.sort_by { (x: u64, y: u64) -> Ordering => y.cmp(x) }
+    let out: Vec<DupGroup> = []
+    for w in weights {
+        let at = by_waste.remove(w)
+        if at is .Some(list) {
+            for ix in list {
+                let g = pool.remove(ix)
+                if g is .Some(found) { out.push(move found) }
+            }
+        }
+    }
+    out
+}
+
+/// Scans `root` and hashes same-size files. Unreadable files are skipped, never guessed equal.
+pub fn find_duplicates(root: str) -> DupReport needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+    let start = std.perf.now_ns()
+    let scan = Scan.new()
+    scan.collect_files()
+    defer (move scan).close()
+    let acc = DupScan.new()
+    scope {
+        let reader = fork { scan.run(root) }
+        while scan.next() is .Some(batch) {
+            acc.add_batch(move batch.files)
+        }
+        reader.join_ok()
+    }
+    let files = acc.files()
+    let groups = acc.finish()
+    let candidates: u64 = 0
+    for g in groups { candidates += g.files.len() }
+    DupReport { groups, files, candidates, elapsed_ms: (std.perf.now_ns() - start) / 1_000_000 }
+}
+
+/// SHA-256 of a file as lowercase hex; nothing when it cannot be opened or read entirely.
+pub fn file_hash(path: str) -> Option<str> needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path, .Read)? } catch { std.sys.IoError { .. } => return .None }
+    let h = std.crypto.Sha256.new()
+    let chunk = std.bytes.Bytes.new()
+    let ok = true
+    loop {
+        let got: Option<u64> = try { .Some(std.sys.Fs.read_some(fd, mut chunk)?) } catch { std.sys.IoError { .. } => { ok = false; .None } }
+        if got is .None { break }
+        let n = got ?? 0
+        if n == 0 { break }
+        h.update(chunk.view_of())
+        chunk.clear()
+    }
+    let _ = try { std.sys.Fs.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
+    if !ok { return .None }
+    let digest = h.finish()
+    let hex = "0123456789abcdef"
+    let out = ""
+    for b in digest {
+        let hi = (b >> 4).to_u64()
+        let lo = (b & 15u8).to_u64()
+        out.push(hex[hi..hi + 1])
+        out.push(hex[lo..lo + 1])
+    }
+    .Some(move out)
+}
+
+pub fn hash_text(hash: str) -> str {
+    let short = if hash.len > 12 { hash[0..12].clone() } else { hash.clone() }
+    short
+}
+
+pub fn is_dot_git(path: str) -> bool {
+    let i: u64 = 0
+    while i < path.len {
+        if path.byte(i) == '/'
+            && i + 6 < path.len
+            && path.byte(i + 1) == '.'
+            && path.byte(i + 2) == 'g'
+            && path.byte(i + 3) == 'i'
+            && path.byte(i + 4) == 't'
+            && (path.byte(i + 5) == '/' || path.byte(i + 5) == '\\') {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// Protected folders and Git metadata must never be removed by duplicate cleanup.
+pub fn protected_path(protect: Vec<str>, path: str) -> bool {
+    let here = protect_key(path)
+    for rule in protect {
+        let p = protect_key(rule)
+        if p != "" && (here == p || here.starts_with("${p}/")) { return true }
+    }
+    is_dot_git(path)
+}
+
+pub const NONE_U64: u64 = 0xFFFF_FFFF_FFFF_FFFF

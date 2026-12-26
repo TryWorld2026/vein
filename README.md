@@ -49,7 +49,8 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 - **Drive switching**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. One root is processed at a time.
 - **Folder picker and drag-and-drop**: `Choose folder…` opens the native Windows folder picker, or drop a folder onto the window to scan it directly. Files and special locations are rejected with a clear message.
 - **Browse mode**: the `Browse` tab shows the folder structure and files ≥ 1 MB of the current disk (search and filter results update after a 0.12 s typing pause; the treemap layout is recomputed during a live scan when the view has grown 2% or after 0.6 s instead of every frame). Click a folder on the map to enter it directly, or click a file to open its card (`Open`, `Copy Path`, `Move to Trash`). `Ctrl+click` a folder to select it and move it directly to Trash; after entering a folder, the top of the right panel can also remove the current folder (breadcrumbs navigate up and down as well). The right side shows a live space-by-type breakdown (Video / Images / Audio / Archives / Documents / Code / Programs / Disk images / Other) and the global top 200 largest files (≥ 1 MB). Folders with recorded identity and files ≥ 1 MB can be removed; files smaller than 1 MB only count toward totals and are not individually removable.
-- **Three views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Trees` (Git worktree check)
+- **Duplicate files**: the `Dupes` tab scans every file of the current root, groups same-size files, hashes them with SHA-256 and lists equal-content groups largest reclaimable space first. Open a group to pick the copy to keep (protected folders and `.git` metadata are refused; hard links move together), then confirm moving the other copies to the Recycle Bin; the disk map refreshes when leaving the view. Zero-byte files and hard-link duplicates are handled, and files edited after the scan are rejected by the identity/time check.
+- **Four views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Dupes` (duplicate file detection and cleanup) / `Trees` (Git worktree check)
 - **Liquid materials**: `vessel_fs` (vessel surface + waves + glass shoulder), `halo_fs` (halo), and `flow_fs` (3D fluid) are three HLSL shaders compiled at runtime by the system `d3dcompiler_47.dll` and registered with the UI material pipeline
 - **3D cutaway view**: open with the `3D` button, drag to rotate, click to trace a file or folder, and use `Flat` to return to the treemap
 - **15 reclaimable categories**: `node_modules`, Rust builds, Web builds, Python environments, Go caches, Java builds, Flutter builds, CMake builds, Terraform, Package downloads, Xcode, AI models, App caches, Trash, and Git worktrees; filter by minimum size, untouched age, and path search
@@ -59,7 +60,7 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 - **Card actions**: `Open`, `Copy Path`, `Reveal`, `Open containing folder` (File Explorer), `Protect`/`Unprotect` for folders, and `Move to Trash`
 - **Git worktree checks**: reads local Git state, or queries GitHub PR merge status through `gh`; read-only checks with keep/remove recommendations
 - **Bilingual UI**: every UI string has a Chinese and English counterpart
-- **Command line**: `--version` prints the version, `--scan <folder>` and `--scan <folder> --json` print a non-interactive scan summary, `--context-menu install|remove` adds or removes the current-user Explorer folder context menu entry for the portable executable, `--render` exports frame sequences, and `--time` prints scan statistics for regression and performance comparisons
+- **Command line**: `--version` prints the version, `--scan <folder>` and `--scan <folder> --json` print a non-interactive scan summary, `--duplicates <folder>` and `--duplicates <folder> --json` print equal-content file groups, `--context-menu install|remove` adds or removes the current-user Explorer folder context menu entry for the portable executable, `--render` exports frame sequences, and `--time` prints scan statistics for regression and performance comparisons
 - **Installer context menu (optional)**: the setup wizard can add `Open with Vein` to the Explorer right-click menu for folders and folder backgrounds (per-user registry entries, removed on uninstall)
 - **Diagnostic log**: job, scan, removal, and update results append to `%LOCALAPPDATA%\Vein\logs\vein.log` (rotated to `vein.log.old` past 512 KB); no telemetry leaves the machine
 - **Folder identity**: identity checks use the NTFS volume serial and file ID via handle-level `FileIdInfo`; a rescan of an unchanged folder still validates, while modification time no longer blocks removing a folder whose contents changed
@@ -137,7 +138,8 @@ Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version inform
 vein.exe                                open the window and scan %USERPROFILE%
 vein.exe ROOT                           open the window and scan ROOT
 vein.exe ROOT --time                    scan only; print file/node/category sizes and timings
-vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
+vein.exe --duplicates ROOT [--json]     scan only; print equal-content file groups
+vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```
 
 - Example `--time` output:
@@ -151,7 +153,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
     9 MB   1  Rust builds
   ```
 
-- `--render`: complete the scan first, then replay the script from `FROM` to `TO` seconds (`SPEED` multiplier, `EVERY` writes every Nth frame) and write raw **BGRA 2880×1800** frames to stdout (1440×900 logical points × 2 DPI). Rendering never performs cleanup actions.
+- `--render`: complete the scan first, then replay the script from `FROM` to `TO` seconds (`SPEED` multiplier, `EVERY` writes every Nth frame, mode `intro`, `flow`, or `dupes`) and write raw **BGRA 2880×1800** frames to stdout (1440×900 logical points × 2 DPI). Rendering never performs cleanup actions.
 
   ```sh
   ./vein.exe "D:\some\dir" --render 0 5 2 1 intro \
@@ -179,11 +181,11 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 ```sh
 blood check                    # 0 errors
 blood lint *.blood             # 0 warnings
-blood test vein_tests.blood    # 62 tests
+blood test vein_tests.blood    # 65 tests
 blood build -o vein.exe
 ```
 
-- Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, subtree cleanup and focus lifting after removal, worktree/Trash/protect-rule protection, path/case rules, shortcut actions, and self-update version/state handling
+- Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, duplicate detection (content grouping, lookalikes, zero-byte files), duplicate cleanup (keep selection, hard links, protected paths, partial failures, stale refresh), subtree cleanup and focus lifting after removal, worktree/Trash/protect-rule protection, path/case rules, shortcut actions, and self-update version/state handling
 
 ## Layout
 
@@ -199,10 +201,11 @@ vein/
 ├── flow.blood          3D flow layout and tracing
 ├── app.blood           state machine, messages, and background jobs
 ├── bulk.blood          batch selection, review, and Recycle Bin jobs
+├── dups.blood          duplicate file detection: size buckets, SHA-256 grouping, protect checks
 ├── settings.blood      persisted language, last folder, window size, and protect rules, written atomically (%LOCALAPPDATA%\\Vein\\settings.txt)
 ├── look.blood          UI rendering and bilingual strings
 ├── liquid.blood        HLSL material shaders and material markers
-├── shots.blood         offscreen frame export (intro / flow)
+├── shots.blood         offscreen frame export (intro / flow / dupes)
 ├── worktrees.blood     Git worktree checks and recommendations
 ├── log.blood           local diagnostic log (%LOCALAPPDATA%\\Vein\\logs\\vein.log, 512 KB rotation)
 ├── recycle_win.c       Windows Shell C shim (IFileOperation + long-path PIDL walking, Recycle Bin open/empty, incoming and outgoing drop paths, folder picker, drive enumeration, permission preflight and UAC reopen)
@@ -211,7 +214,7 @@ vein/
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
 ├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
-├── vein_tests.blood    62 tests
+├── vein_tests.blood    65 tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
 ├── workspace.blood     workspace members
 ├── docs/               windows-feasibility.md, upstream.md, screenshots/
@@ -243,9 +246,10 @@ vein/
 - The drive list, folder picker, drop target, Recycle Bin strip, and folder actions depend on the Windows Shell; failures to open or empty the Recycle Bin, pick a folder, or reveal items are shown in the UI.
 - Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
 - Update checks require access to GitHub Releases; offline or failed checks are shown as Retry in the header (and stay silent on startup) without blocking scanning or cleanup.
-- UI and state tests currently consist of 62 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
-- General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no duplicate detection or content search yet; the folder context menu entry is added by the installer's optional task or by `vein --context-menu install` (removed with `remove`).
-- Non-interactive `--scan --json` is a compact summary (root, file and folder counts, denied count, bytes, reclaimable bytes, and cleanup items); it does not open the window.
+- UI and state tests currently consist of 65 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no content search yet; the folder context menu entry is added by the installer's optional task or by `vein --context-menu install` (removed with `remove`).
+- Duplicate detection hashes every same-size candidate fully (no partial prefix pass or hash cache), groups list one physical copy per hard-link set, and a running duplicate scan is not cancellable from the UI; a failed or protected copy stays in its group for retry instead of being dropped.
+- Non-interactive `--scan --json` is a compact summary (root, file and folder counts, denied count, bytes, reclaimable bytes, and cleanup items); `--duplicates --json` lists groups with every copy path. Neither opens the window.
 - Windows builds only; Linux and other platforms are not maintained.
 
 ## Contributing

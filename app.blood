@@ -16,13 +16,14 @@ priv const REFRESH: f32 = 0.16
 /// How long the search waits for another keystroke before filtering the whole disk.
 priv const SEARCH_WAIT: f32 = 0.12
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash, UpdateCheck, UpdatePrepare { tag: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 }, UpdateChecked { tag: str, code: i32, current: str }, UpdatePrepared { tag: str, code: i32 } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, TrashFile { path: str, identity: FolderId }, Dups { root: str, token: u64 }, Reveal { path: str }, OpenFolder { path: str }, Elevate { root: str }, EmptyTrash, OpenTrash, UpdateCheck, UpdatePrepare { tag: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, DupTrashed { path: str, problem: str }, DupsReady { token: u64, report: DupReport }, Failed { message: str }, Opened, Elevated { code: i32 }, TrashEmptied { code: i32 }, UpdateChecked { tag: str, code: i32, current: str }, UpdatePrepared { tag: str, code: i32 } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate, Protect,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
+    Duplicates(bool), ScanDups, OpenDup(u64), KeepDup(u64), BackDup, MoveDups,
     PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
@@ -120,6 +121,13 @@ pub struct App {
     save_requested: bool = false
     /// Self-update check, download, and installer hand-off.
     update: Update = Update {}
+    /// The duplicates view is open.
+    dups: bool = false
+    dups_state: DupState = DupState {}
+    /// Token of the newest duplicate scan; stale worker replies are dropped.
+    dup_token: u64 = 0
+    /// Duplicate cleanup moved files; refresh the disk when leaving the duplicates view.
+    dup_disk_stale: bool = false
 }
 
 /// The choices that survive a restart.
@@ -221,6 +229,9 @@ pub fn App.folder_picked(mut a: App, code: i32, path: str) {
 
 /// How many rows of the overall largest files fit in the browse panel.
 pub fn browse_rows(a: App) -> u64 { std.num.clamp((a.h - 662.0) / 34.0, 2.0, 10.0).to_u64() }
+
+/// How many duplicate groups fit in one page of the side panel.
+pub fn dup_rows(a: App) -> u64 { std.num.clamp((a.h - 552.0) / 58.0, 2.0, 8.0).to_u64() }
 
 pub fn App.map_size(a: App) -> (f32, f32) {
     (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
@@ -333,13 +344,7 @@ pub fn App.take(mut a: App, move done: Done) {
             a.needs_admin = false
             if problem != "" {
                 a.needs_admin = problem == "recycle-denied" || problem == "recycle-blocked"
-                a.note = if problem == "recycle-cancelled" { tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") }
-                    else if problem == "recycle-changed" { tr(a, "文件夹已变更或无法访问，请重新扫描后再清理。", "Folder changed or inaccessible. Rescan before cleanup.") }
-                    else if problem == "recycle-denied" { tr(a, "权限不足：此文件夹受管理员保护，需要以管理员身份重新打开盘脉 Vein 才能移除。", "Permission denied: this folder needs administrator rights. Reopen Vein as administrator, then try again.") }
-                    else if problem == "recycle-blocked" { tr(a, "无法移入回收站：文件夹内有受保护或被占用的内容。请关闭占用程序，或以管理员身份重试。", "Could not move to Trash: content is protected or in use. Close the program using it, or try as administrator.") }
-                    else if problem == "recycle-busy" { tr(a, "文件夹正被其他程序使用，请关闭后重试。", "Another program is using this folder. Close it and try again.") }
-                    else if problem.starts_with("recycle-failed:") { let code = problem["recycle-failed:".len()..problem.len()]; tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)") }
-                    else { move problem }
+                a.note = recycle_words(a, problem)
                 return
             }
             let bytes = a.disk.bytes(node)
@@ -348,6 +353,13 @@ pub fn App.take(mut a: App, move done: Done) {
             a.note = tr(a, "${size_text(bytes)} 已在回收站。清空回收站即可释放空间。", "${size_text(bytes)} is in the Trash. Empty it to free the space.")
             let removed: Vec<u32> = [node]
             a.after_trash(removed, bytes)
+        }
+        .DupTrashed { path, problem } => {
+            a.dups_file_done(path, problem)
+        }
+        .DupsReady { token, report } => {
+            if token != a.dup_token { return }
+            a.dups_ready(move report)
         }
         .Failed { message } => {
             a.busy = false
@@ -412,6 +424,197 @@ pub fn App.take(mut a: App, move done: Done) {
             a.update_words()
         }
     }
+}
+
+/// The shell-facing reason a move to the Recycle Bin failed, in the interface language.
+pub fn recycle_words(a: App, problem: str) -> str {
+    if problem == "recycle-cancelled" { return tr(a, "已取消移到回收站", "Move to the Recycle Bin was cancelled") }
+    if problem == "recycle-changed" { return tr(a, "文件夹已变更或无法访问，请重新扫描后再清理。", "Folder changed or inaccessible. Rescan before cleanup.") }
+    if problem == "recycle-denied" { return tr(a, "权限不足：此文件夹受管理员保护，需要以管理员身份重新打开盘脉 Vein 才能移除。", "Permission denied: this folder needs administrator rights. Reopen Vein as administrator, then try again.") }
+    if problem == "recycle-blocked" { return tr(a, "无法移入回收站：文件夹内有受保护或被占用的内容。请关闭占用程序，或以管理员身份重试。", "Could not move to Trash: content is protected or in use. Close the program using it, or try as administrator.") }
+    if problem == "recycle-busy" { return tr(a, "文件夹正被其他程序使用，请关闭后重试。", "Another program is using this folder. Close it and try again.") }
+    if problem.starts_with("recycle-failed:") {
+        let code = problem["recycle-failed:".len()..problem.len()]
+        return tr(a, "无法移到回收站（错误 $code）", "Could not move to the Recycle Bin (error $code)")
+    }
+    problem.clone()
+}
+
+/// Starts a fresh duplicate scan of the current root; an older reply is ignored by token.
+pub fn App.begin_dups_scan(mut a: App) {
+    if a.reading || a.dups_state.phase == .Scanning { return }
+    a.dups_state = DupState { phase: .Scanning }
+    a.dup_token += 1
+    a.jobs.push(.Dups { root: a.disk.root.clone(), token: a.dup_token })
+}
+
+/// Shows a ready report without queueing a scan; scripted renders use it.
+pub fn App.show_dups(mut a: App, move report: DupReport) {
+    a.browse = false
+    a.dups = true
+    a.filters = Filters {}
+    a.filters.trees = false
+    a.matches_only = false
+    a.dups_ready(move report)
+    a.filter_changed()
+}
+
+fn App.dups_ready(mut a: App, move report: DupReport) {
+    let groups = move report.groups
+    let files = report.files
+    let candidates = report.candidates
+    let elapsed_ms = report.elapsed_ms
+    a.dups_state = DupState { phase: .Ready, groups: move groups, files, candidates, elapsed_ms }
+    a.dups_state.waste = a.dups_state.total_waste()
+    a.note = ""
+    a.needs_admin = false
+}
+
+fn App.remove_dup_path(mut a: App, path: str) {
+    // Track the open group by the copy the user chose to keep, so removing another copy (possibly
+    // the first one) neither closes the view nor shifts the choice to the wrong file.
+    let open_key = ""
+    let has_open = false
+    if a.dups_state.open is .Some(gi) {
+        let keep = a.dups_state.keep
+        if gi < a.dups_state.groups.len() && keep < a.dups_state.groups[gi].files.len() && !a.dups_state.groups[gi].files[keep].paths.is_empty() {
+            open_key = a.dups_state.groups[gi].files[keep].paths[0].clone()
+            has_open = true
+        }
+    }
+    let groups: Vec<DupGroup> = []
+    let old_groups = std.mem.replace(mut a.dups_state.groups, [])
+    for g in move old_groups {
+        let files: Vec<DupFile> = []
+        for f in move g.files {
+            let f_bytes = f.bytes
+            let f_identity = f.identity
+            let kept: Vec<str> = []
+            for p in move f.paths { if p != path { kept.push(move p) } }
+            if !kept.is_empty() { files.push(DupFile { paths: move kept, bytes: f_bytes, identity: f_identity }) }
+        }
+        if files.len() >= 2 {
+            let bytes = files[0].bytes
+            groups.push(DupGroup { bytes, files: move files })
+        }
+    }
+    a.dups_state.groups = move groups
+    a.dups_state.waste = a.dups_state.total_waste()
+    if has_open {
+        let found: Option<u64> = .None
+        let new_keep: u64 = 0
+        for i in 0..a.dups_state.groups.len() {
+            let g = a.dups_state.groups[i]
+            for fi in 0..g.files.len() {
+                if !g.files[fi].paths.is_empty() && g.files[fi].paths[0] == open_key {
+                    found = .Some(i)
+                    new_keep = fi
+                }
+            }
+            if found is .Some(_) { break }
+        }
+        a.dups_state.open = found
+        a.dups_state.keep = new_keep
+        a.dups_state.armed = false
+    }
+    let rows = dup_rows(a)
+    let count = a.dups_state.groups.len()
+    let last_page = if count == 0 { 0 } else { (count - 1) / rows }
+    if a.dups_state.page > last_page { a.dups_state.page = last_page }
+}
+
+fn App.dups_file_done(mut a: App, path: str, problem: str) {
+    if a.dups_state.pending > 0 { a.dups_state.pending -= 1 }
+    if problem != "" {
+        a.dups_state.failed += 1
+        a.needs_admin = problem == "recycle-denied" || problem == "recycle-blocked"
+        if a.note == "" { a.note = recycle_words(a, problem) }
+    } else {
+        a.dups_state.moved += 1
+        a.trash_dirty = true
+        a.remove_dup_path(path)
+    }
+    if a.dups_state.pending != 0 { return }
+    a.busy = false
+    let moved = a.dups_state.moved
+    let failed = a.dups_state.failed
+    a.dups_state.moved = 0
+    a.dups_state.failed = 0
+    if moved > 0 { a.dup_disk_stale = true }
+    if failed == 0 {
+        if moved > 0 { a.note = tr(a, "已移至回收站 $moved 个文件。离开重复视图时会刷新磁盘。", "Moved $moved files to Trash. The disk refreshes when you leave Duplicates.") }
+    } else if a.note == "" {
+        a.note = tr(a, "有 $failed 个文件未能移动。", "$failed files could not be moved.")
+    }
+}
+
+fn App.move_dups(mut a: App) {
+    if a.busy || a.reading || a.dups_state.pending > 0 { return }
+    let gi = a.dups_state.open ?? NONE_U64
+    if gi == NONE_U64 || gi >= a.dups_state.groups.len() { return }
+    let keep = a.dups_state.keep
+    let files_len = a.dups_state.groups[gi].files.len()
+    if files_len < 2 || keep >= files_len { return }
+    let targets: Vec<str> = []
+    let ids: Vec<FolderId> = []
+    let blocked = false
+    for i in 0..files_len {
+        if i == keep { continue }
+        let f = a.dups_state.groups[gi].files[i]
+        for p in f.paths {
+            if protected_path(a.protect, p) { blocked = true }
+            targets.push(p.clone())
+            ids.push(f.identity)
+        }
+    }
+    if blocked {
+        a.dups_state.armed = false
+        a.needs_admin = false
+        a.note = tr(a, "所选移除项包含受保护路径或 Git 元数据，请改选保留项或手动处理。", "The files to remove include a protected path or Git metadata. Choose a different copy to keep or handle it manually.")
+        return
+    }
+    if !a.dups_state.armed {
+        a.dups_state.armed = true
+        a.note = ""
+        a.needs_admin = false
+        return
+    }
+    a.dups_state.armed = false
+    a.busy = true
+    a.dups_state.pending = targets.len()
+    a.dups_state.moved = 0
+    a.dups_state.failed = 0
+    a.note = ""
+    a.needs_admin = false
+    for i in 0..targets.len() {
+        let path = targets[i].clone()
+        let identity = ids[i]
+        a.jobs.push(.TrashFile { path, identity })
+    }
+}
+
+/// Leaves the duplicates view after cleanup: a fresh scan replaces the stale disk map.
+fn App.leave_dups_refresh(mut a: App, target: u64) {
+    let root = a.disk.root.clone()
+    let query = a.filters.query.clone()
+    a.begin_scan(root)
+    a.browse = target == 0
+    if target != 0 {
+        a.filters = Filters {}
+        a.filters.trees = target == 2
+        a.filters.categories = 0
+        a.filters.query = query
+        a.matches_only = a.filters.active()
+    }
+}
+
+fn App.back_dups(mut a: App) {
+    if a.busy || a.dups_state.pending > 0 { return }
+    a.dups_state.open = .None
+    a.dups_state.armed = false
+    a.dups_state.keep = 0
+    a.note = ""
+    a.needs_admin = false
 }
 
 fn App.after_trash(mut a: App, removed: Vec<u32>, bytes: u64) {
@@ -583,12 +786,52 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.jobs.push(.OpenTrash)
         }
         .Browse => {
-            if a.reading || a.browse { return }
+            if a.reading || a.busy || (a.browse && !a.dups) { return }
+            if a.dups && a.dup_disk_stale { a.leave_dups_refresh(0); return }
+            a.dups = false
             a.browse = true
             a.filters = Filters {}
             a.matches_only = false
             a.filter_changed()
         }
+        .Duplicates(on) => {
+            if a.reading || a.busy || !on || a.dups { return }
+            a.browse = false
+            a.dups = true
+            a.filters = Filters {}
+            a.filters.trees = false
+            a.matches_only = false
+            a.focus = 0
+            a.past.clear()
+            a.cells.clear()
+            a.zoom = 1.0
+            a.inward = true
+            a.gate = ui.Rect.zero()
+            a.filter_changed()
+            if a.dups_state.phase == .Idle { a.begin_dups_scan() }
+        }
+        .ScanDups => {
+            if a.reading || a.busy || !a.dups { return }
+            a.begin_dups_scan()
+        }
+        .OpenDup(ix) => {
+            if a.busy || a.reading || ix >= a.dups_state.groups.len() { return }
+            a.dups_state.open = .Some(ix)
+            a.dups_state.keep = 0
+            a.dups_state.armed = false
+            a.note = ""
+            a.needs_admin = false
+        }
+        .KeepDup(ix) => {
+            if a.busy || a.dups_state.open is .None { return }
+            let gi = a.dups_state.open ?? NONE_U64
+            if gi < a.dups_state.groups.len() && ix < a.dups_state.groups[gi].files.len() {
+                a.dups_state.keep = ix
+                a.dups_state.armed = false
+            }
+        }
+        .BackDup => { a.back_dups() }
+        .MoveDups => { a.move_dups() }
         .ToggleFolder(node) => a.toggle_folder(node)
         .ClearBulk => { a.bulk = Bulk {} }
         .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
@@ -639,7 +882,9 @@ pub fn App.act(mut a: App, msg: Msg) {
             } else { a.picked = .Some(n) }
         }
         .Trees(on) => {
-            if a.reading || a.busy || (!a.browse && a.filters.trees == on) { return }
+            if a.reading || a.busy || (!a.browse && !a.dups && a.filters.trees == on) { return }
+            if a.dups && a.dup_disk_stale { a.leave_dups_refresh(if on { 2 } else { 1 }); return }
+            a.dups = false
             a.browse = false
             a.filters.trees = on
             a.filters.categories = 0
@@ -677,7 +922,12 @@ pub fn App.act(mut a: App, msg: Msg) {
         .Sort => { a.oldest = !a.oldest; a.collect_results() }
         .Folded(on) => { a.folded = on }
         .Page(next) => {
-            if a.browse {
+            if a.dups {
+                let rows = dup_rows(a)
+                let count = a.dups_state.groups.len()
+                if next && (a.dups_state.page + 1) * rows < count { a.dups_state.page += 1 }
+                if !next && a.dups_state.page > 0 { a.dups_state.page -= 1 }
+            } else if a.browse {
                 if next && (a.page + 1) * browse_rows(a) < a.big_files.len() { a.page += 1 }
                 if !next && a.page > 0 { a.page -= 1 }
             } else {
@@ -754,6 +1004,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.go(node)
         }
         .Up => {
+            if a.dups { a.back_dups(); return }
             if a.folded { a.folded = false; return }
             if a.picked is .Some(_) { a.picked = .None; a.armed = false; a.note = ""; a.needs_admin = false; return }
             a.go(a.disk.parent(a.focus))
@@ -912,6 +1163,10 @@ fn App.begin_scan(mut a: App, root: str) {
     a.hover = .None
     a.mouse = .None
     a.reviews = std.Map.new()
+    a.dups = false
+    a.dups_state = DupState {}
+    a.dup_token += 1
+    a.dup_disk_stale = false
     a.results.clear()
     a.page = 0
     a.matches_only = false

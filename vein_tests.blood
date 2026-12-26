@@ -1207,3 +1207,122 @@ test "the diagnostic log rotates past its size limit and keeps the new line" {
         assert now.contains(" trash moved") && now.len < 64
     }
 }
+
+test "duplicate detection groups equal files and leaves lookalikes alone" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veindup")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.text.replace(dir.path(), "\\", "/")
+        std.sys.Fs.make_dir_all("${root}/a")?
+        std.sys.Fs.make_dir_all("${root}/b")?
+        std.sys.Fs.make_dir_all("${root}/c")?
+        std.sys.Fs.write("${root}/a/one.bin", std.bytes.of_str("same-bytes"))?
+        std.sys.Fs.write("${root}/b/two.bin", std.bytes.of_str("same-bytes"))?
+        std.sys.Fs.write("${root}/c/three.bin", std.bytes.of_str("same-bytes"))?
+        std.sys.Fs.write("${root}/c/other.bin", std.bytes.of_str("diff-bytes"))?
+        std.sys.Fs.write("${root}/unique.bin", std.bytes.of_str("unique-content"))?
+        std.sys.Fs.write("${root}/zero1.bin", std.bytes.of_str(""))?
+        std.sys.Fs.write("${root}/zero2.bin", std.bytes.of_str(""))?
+        let report = find_duplicates(root)
+        assert report.files == 5
+        assert report.groups.len() == 1
+        assert report.candidates == 3
+        let g = report.groups[0]
+        assert g.bytes == 10 && g.files.len() == 3 && g.waste() == 20
+        let found = false
+        for g in report.groups {
+            for f in g.files {
+                for p in f.paths { if p.ends_with("/b/two.bin") { found = true } }
+            }
+        }
+        assert found
+    }
+}
+
+test "duplicate cleanup removes only the copies that were not kept" {
+    let a = with_item(.Node)
+    a.act(.Duplicates(true))
+    assert a.dups && a.jobs.len() == 1 && (a.jobs[0] is .Dups { root: "/x", .. })
+    let token = a.dup_token
+    assert token == 1
+    a.take(.DupsReady { token: token + 1, report: DupReport { groups: [] } })
+    assert a.dups_state.phase == .Scanning && a.dups_state.groups.is_empty()
+    let id = FolderId { device: 1, ino: 9, seconds: 2, nanos: 3 }
+    let groups: Vec<DupGroup> = []
+    let one: Vec<DupFile> = []
+    let paths: Vec<str> = []
+    paths.push("D:/root/a.bin")
+    one.push(DupFile { paths: move paths, bytes: 100, identity: id })
+    let paths2: Vec<str> = []
+    paths2.push("D:/root/b.bin")
+    one.push(DupFile { paths: move paths2, bytes: 100, identity: id })
+    groups.push(DupGroup { bytes: 100, files: move one })
+    let two: Vec<DupFile> = []
+    let keep_paths: Vec<str> = []
+    keep_paths.push("D:/root/keep.bin")
+    two.push(DupFile { paths: move keep_paths, bytes: 100, identity: id })
+    let other_paths: Vec<str> = []
+    other_paths.push("D:/root/x.bin")
+    other_paths.push("D:/root/y.bin")
+    two.push(DupFile { paths: move other_paths, bytes: 100, identity: id })
+    groups.push(DupGroup { bytes: 100, files: move two })
+    a.take(.DupsReady { token, report: DupReport { groups: move groups, files: 10, candidates: 4, elapsed_ms: 5 } })
+    assert a.dups_state.phase == .Ready && a.dups_state.groups.len() == 2 && a.dups_state.waste == 200
+    a.act(.OpenDup(0))
+    assert a.dups_state.open == Option.Some(0) && a.dups_state.keep == 0
+    a.act(.MoveDups)
+    assert a.dups_state.armed && a.jobs.len() == 1
+    a.act(.MoveDups)
+    assert !a.dups_state.armed && a.busy && a.jobs.len() == 2 && (a.jobs[1] is .TrashFile { path: "D:/root/b.bin", .. })
+    a.jobs.clear()
+    a.take(.DupTrashed { path: "D:/root/b.bin", problem: "" })
+    assert !a.busy && a.dup_disk_stale && a.trash_dirty && a.dups_state.groups.len() == 1
+    assert a.dups_state.open.is_none() && a.dups_state.waste == 100
+    a.act(.OpenDup(0))
+    a.act(.KeepDup(0))
+    a.act(.MoveDups)
+    a.act(.MoveDups)
+    assert a.busy && a.jobs.len() == 2
+    assert (a.jobs[0] is .TrashFile { path: "D:/root/x.bin", .. }) && (a.jobs[1] is .TrashFile { path: "D:/root/y.bin", .. })
+    a.take(.DupTrashed { path: "D:/root/x.bin", problem: "recycle-denied" })
+    assert a.busy && a.needs_admin && a.note != "" && a.dups_state.groups.len() == 1
+    a.take(.DupTrashed { path: "D:/root/y.bin", problem: "" })
+    assert !a.busy && a.dups_state.pending == 0 && a.dups_state.groups.len() == 1 && a.dups_state.open == Option.Some(0)
+    assert a.dups_state.waste == 100 && a.dups_state.keep == 0
+    a.jobs.clear()
+    a.act(.MoveDups)
+    a.act(.MoveDups)
+    assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .TrashFile { path: "D:/root/x.bin", .. })
+    a.take(.DupTrashed { path: "D:/root/x.bin", problem: "" })
+    assert !a.busy && a.dups_state.groups.is_empty() && a.dups_state.waste == 0
+    a.jobs.clear()
+    a.act(.Browse)
+    assert !a.dups && a.browse && a.reading && !a.dup_disk_stale && a.jobs.len() == 1 && (a.jobs[0] is .Scan)
+}
+
+test "duplicate cleanup refuses a protected copy and allows keeping it" {
+    let a = with_item(.Node)
+    a.protect.push("D:/root/protected")
+    a.act(.Duplicates(true))
+    let token = a.dup_token
+    let id = FolderId { device: 1, ino: 7, seconds: 2, nanos: 3 }
+    let files: Vec<DupFile> = []
+    let keep: Vec<str> = []
+    keep.push("D:/root/one.bin")
+    files.push(DupFile { paths: move keep, bytes: 50, identity: id })
+    let guarded: Vec<str> = []
+    guarded.push("D:/root/protected/secret.bin")
+    files.push(DupFile { paths: move guarded, bytes: 50, identity: id })
+    let groups: Vec<DupGroup> = []
+    groups.push(DupGroup { bytes: 50, files: move files })
+    a.take(.DupsReady { token, report: DupReport { groups: move groups, files: 2, candidates: 2, elapsed_ms: 1 } })
+    a.act(.OpenDup(0))
+    a.jobs.clear()
+    a.act(.MoveDups)
+    assert !a.dups_state.armed && a.note != "" && a.jobs.is_empty()
+    a.act(.KeepDup(1))
+    a.act(.MoveDups)
+    assert a.dups_state.armed && a.jobs.is_empty()
+    a.act(.MoveDups)
+    assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .TrashFile { path: "D:/root/one.bin", .. })
+}

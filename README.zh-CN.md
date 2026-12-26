@@ -49,7 +49,8 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 - **盘符切换**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描；一次仍只处理一个根目录
 - **文件夹选择与拖放**：点击 `选择文件夹…` 打开系统文件夹选择器，或直接把文件夹拖到窗口即可扫描该目录；文件与特殊位置会给出明确提示
 - **浏览模式**：`浏览` 标签展示当前磁盘的文件夹结构与 ≥ 1 MB 文件（搜索与筛选在停止输入 0.12 秒后更新；实时扫描期间仅当视图增长 2% 或经过 0.6 秒才重算布局，而非每帧重算），点击地图上的文件夹直接进入，点击文件显示卡片（`打开`、`复制路径`、`移至回收站`）；`Ctrl+点击`文件夹可选中并直接`移至回收站`，进入文件夹后右侧顶部也可移除当前文件夹（也可点击面包屑进入上级/下级）；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
-- **三视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `树`（Git worktree 检查）
+- **重复文件**：`重复` 标签扫描当前根目录的全部文件，先按大小分组，再用 SHA-256 比对内容，按可释放空间从大到小列出内容相同的文件组。打开一组可选择保留哪一份（受保护文件夹与 `.git` 元数据会被拒绝；硬链接一起移动），确认后将其余副本移入回收站；离开重复视图时自动重新扫描刷新磁盘图。零字节文件与硬链接重复会被正确处理，扫描后被修改的文件会因身份/时间校验被拒绝。
+- **四视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `重复`（重复文件检测与清理）/ `树`（Git worktree 检查）
 - **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
 - **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
 - **15 类可回收空间**：`node_modules`、Rust 构建、Web 构建、Python 环境、Go 缓存、Java 构建、Flutter 构建、CMake 构建、Terraform、Package downloads、Xcode、AI models、App caches、Trash、Git worktrees；支持最小体积、未修改时长筛选与路径搜索
@@ -59,7 +60,7 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 - **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）、文件夹的`保护`/`取消保护`，以及 `移至回收站`
 - **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
 - **中英双语**：全部界面文案逐条对照
-- **命令行**：`--version` 打印版本，`--scan <目录>` 与 `--scan <目录> --json` 输出非交互式扫描摘要，`--context-menu install|remove` 为便携版添加或移除当前用户资源管理器文件夹右键菜单项，`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
+- **命令行**：`--version` 打印版本，`--scan <目录>` 与 `--scan <目录> --json` 输出非交互式扫描摘要，`--duplicates <目录>` 与 `--duplicates <目录> --json` 输出内容相同的文件组，`--context-menu install|remove` 为便携版添加或移除当前用户资源管理器文件夹右键菜单项，`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
 - **安装版右键菜单（可选）**：安装向导可勾选“在文件夹右键菜单添加‘用盘脉打开’”，为文件夹与文件夹空白处添加当前用户注册表项，卸载时移除
 - **诊断日志**：任务、扫描、移除与更新结果追加写入 `%LOCALAPPDATA%\Vein\logs\vein.log`（超过 512 KB 轮转为 `vein.log.old`）；不向外部上传遥测
 - **目录身份**：身份核对使用 NTFS 卷序列号与句柄级 `FileIdInfo` 文件 ID；重新扫描未改动目录仍会校验，目录内容变化但身份未变时修改时间不再阻止移除
@@ -137,7 +138,8 @@ powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.e
 vein.exe                                打开窗口，扫描 %USERPROFILE%
 vein.exe ROOT                           打开窗口，扫描指定目录
 vein.exe ROOT --time                    只扫描，打印文件/节点/分类体积与耗时
-vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
+vein.exe --duplicates ROOT [--json]     只扫描，列出内容相同的文件组
+vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```
 
 - `--time` 示例输出：
@@ -151,7 +153,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
     9 MB   1  Rust builds
   ```
 
-- `--render`：先完整扫描，再按 `FROM..TO` 秒回放脚本（`SPEED` 倍速，`EVERY` 每隔多少帧写一帧），把原始 **BGRA 2880×1800** 帧写到 stdout（1440×900 逻辑点 × 2 DPI）。渲染不会执行任何清理任务。
+- `--render`：先完整扫描，再按 `FROM..TO` 秒回放脚本（`SPEED` 倍速，`EVERY` 每隔多少帧写一帧，模式 `intro`、`flow` 或 `dupes`），把原始 **BGRA 2880×1800** 帧写到 stdout（1440×900 逻辑点 × 2 DPI）。渲染不会执行任何清理任务。
 
   ```sh
   ./vein.exe "D:\some\dir" --render 0 5 2 1 intro \
@@ -179,11 +181,11 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow]]]
 ```sh
 blood check                    # 0 错误
 blood lint *.blood             # 0 警告
-blood test vein_tests.blood    # 62 项测试
+blood test vein_tests.blood    # 65 项测试
 blood build -o vein.exe
 ```
 
-- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、移除后子树清理与焦点上移、worktree/Trash/保护规则、路径/大小写规则、快捷键动作、自更新版本与状态处理
+- 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、重复检测（内容分组、同大小不同内容、零字节文件）、重复清理（保留选择、硬链接、受保护路径、部分失败、刷新）、移除后子树清理与焦点上移、worktree/Trash/保护规则、路径/大小写规则、快捷键动作、自更新版本与状态处理
 
 ## 目录
 
@@ -199,10 +201,11 @@ vein/
 ├── flow.blood          3D 流体布局与追踪
 ├── app.blood           状态机、消息与后台任务
 ├── bulk.blood          批量勾选、审阅与回收站任务
+├── dups.blood          重复文件检测：大小分组、SHA-256 比对与保护检查
 ├── settings.blood      保存语言、上次文件夹、窗口大小与保护规则，原子写入（%LOCALAPPDATA%\\Vein\\settings.txt）
 ├── look.blood          界面绘制与中英文文案
 ├── liquid.blood        HLSL 材质着色器与材质标记
-├── shots.blood         离屏帧导出（intro / flow）
+├── shots.blood         离屏帧导出（intro / flow / dupes）
 ├── worktrees.blood     Git worktree 检查与建议
 ├── log.blood           本地诊断日志（%LOCALAPPDATA%\\Vein\\logs\\vein.log，512 KB 轮转）
 ├── recycle_win.c       Windows Shell C shim（IFileOperation + 长路径 PIDL、回收站打开/清空、拖放目标、文件夹选择器、盘符枚举、权限预检与 UAC 重开）
@@ -211,7 +214,7 @@ vein/
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
 ├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
 ├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
-├── vein_tests.blood    62 个测试
+├── vein_tests.blood    65 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md、upstream.md、screenshots/
@@ -243,9 +246,10 @@ vein/
 - 盘符列表、文件夹选择器、拖放目标、回收站操作条与文件夹操作依赖 Windows Shell；打开/清空回收站、选择文件夹或定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
 - 更新检查需要访问 GitHub Releases；离线或检查失败时顶栏显示重试（启动检查保持静默），不阻塞扫描与清理
-- 界面与状态测试目前为 `vein_tests.blood` 62 项；vendored `pkg/ui` 自带测试未纳入默认运行
-- 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无重复文件检测与内容搜索；右键菜单项由安装版的可选任务添加，或便携版执行 `vein --context-menu install` 添加（`remove` 移除）
-- 非交互式 `--scan --json` 输出紧凑摘要（root、文件/文件夹数、被拒目录数、字节、可回收字节与可清理项），不会打开窗口
+- 界面与状态测试目前为 `vein_tests.blood` 65 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；暂未使用 NTFS MFT 加速（大磁盘全盘扫描仍较慢）；暂无内容搜索；右键菜单项由安装版的可选任务添加，或便携版执行 `vein --context-menu install` 添加（`remove` 移除）
+- 重复文件检测会对所有同大小候选完整计算哈希（无部分前缀预筛与哈希缓存）；每组按硬链接集合只显示一份物理副本；运行中的重复扫描暂不能从界面取消；失败或受保护的副本会留在组内以便重试，而不是被丢弃
+- 非交互式 `--scan --json` 输出紧凑扫描摘要；`--duplicates --json` 列出重复组及每一份路径。两者都不会打开窗口
 - 仅提供 Windows 构建；Linux/其他平台未维护
 
 ## 参与贡献

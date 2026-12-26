@@ -97,9 +97,12 @@ priv struct Work { id: u32, path: str }
 /// once, so only the first one found counts.
 @derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64, type_ix: u8 = 8 }
 
-pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
+/// A file seen while collecting every entry for duplicate detection.
+pub struct FileHit { pub path: str, pub bytes: u64, pub identity: FolderId }
 
-fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
+pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, files: Vec<FileHit> }
+
+fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new(), files: [] } }
 
 fn Batch.add_kid_full(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32, identity: FolderId, type_ix: u8) {
     let name_at = b.names.len().to_u32()
@@ -115,13 +118,14 @@ pub struct Scan {
     priv next_id: std.sync.Atomic<u32>
     priv idle: std.sync.Atomic<u32>
     priv stop: std.sync.Atomic<bool>
+    priv all_files: std.sync.Atomic<bool>
 }
 
 pub fn Scan.new() -> Scan {
     Scan {
         todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.new<Batch>(64)
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
-        idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false)
+        idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false), all_files: std.sync.Atomic.new(false)
     }
 }
 
@@ -132,6 +136,9 @@ pub fn Scan.close(move s: Scan) {
 }
 
 pub fn Scan.cancel(s: Scan) { s.stop.store(true, .Release) }
+
+/// Also report every file with its size and identity, for duplicate detection.
+pub fn Scan.collect_files(s: Scan) { s.all_files.store(true, .Release) }
 
 /// Lists everything below `root` and returns when all of it is in the channel.
 pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
@@ -182,7 +189,7 @@ priv fn list_all(s: Scan) needs { std.sys.Fs, WinScanSys } {
         if !s.stop.load(.Acquire) { s.list(job, mut mine, mut out, mut scratch) }
         let added = mine.len() - known
         let now = std.perf.now_ns()
-        if out.listed.len() >= 512 || now - sent > 30_000_000 { s.send(mut out); sent = now }
+        if out.listed.len() >= 512 || out.files.len() >= 2048 || now - sent > 30_000_000 { s.send(mut out); sent = now }
         // Count the new folders before this one is done, so the count cannot reach zero early.
         if added > 0 { let _ = s.open.fetch_add(added, .AcqRel) }
         if s.open.fetch_sub(1, .AcqRel) == 1 { s.send(mut out); s.todo.close() }
@@ -199,7 +206,7 @@ priv fn list_all(s: Scan) needs { std.sys.Fs, WinScanSys } {
 }
 
 priv fn Scan.send(s: Scan, mut out: Batch) {
-    if out.listed.is_empty() { return }
+    if out.listed.is_empty() && out.files.is_empty() { return }
     let full = std.mem.replace(mut out, Batch.new())
     let _ = s.found.send(move full)
 }
@@ -297,6 +304,10 @@ priv fn Scan.list(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch, mut s
                             job.id
                         }
                         if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes, type_ix }) }
+                        if s.all_files.load(.Acquire) && bytes > 0 {
+                            let full = if path != "" { path.clone() } else { join_path(job.path, name) }
+                            out.files.push(FileHit { path: full, bytes, identity: FolderId { device: identity.device, ino: key, seconds: modified, nanos } })
+                        }
                     }
                 }
             }
@@ -372,6 +383,9 @@ priv fn Scan.list_slow(s: Scan, job: Work, mut mine: Vec<Work>, mut out: Batch) 
                     job.id
                 }
                 if shared && bytes > 0 { out.links.push(Link { shared: key, id, bytes, type_ix }) }
+                if s.all_files.load(.Acquire) && bytes > 0 {
+                    out.files.push(FileHit { path: path.clone(), bytes, identity: FolderId { device: st.dev, ino, seconds: modified, nanos: nanos.to_u32() } })
+                }
             } else {
                 let mark = if mark0 == CACHE_TAG { 0 } else { mark0 }
                 me.marks = me.marks | mark

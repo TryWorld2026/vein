@@ -19,8 +19,8 @@ pub fn run(move app: vein.App, args: [str]) -> u8 needs { ui.WindowHost, vein.Ma
     let every_f = if args.len > 3 { std.num.parse_f64(args[3]) ?? 0.0 } else { 1.0 }
     let every = every_f.to_u64()
     let mode = if args.len > 4 { args[4] } else { "" }
-    if !(from >= 0.0) || !(to >= from) || !(speed > 0.0) || !(every_f >= 1.0) || every < 1 || (mode != "" && mode != "flow" && mode != "intro") {
-        std.sys.Stdio.eprintln("vein: --render needs FROM ≤ TO in seconds, SPEED > 0, EVERY ≥ 1, mode flow|intro")
+    if !(from >= 0.0) || !(to >= from) || !(speed > 0.0) || !(every_f >= 1.0) || every < 1 || (mode != "" && mode != "flow" && mode != "intro" && mode != "dupes") {
+        std.sys.Stdio.eprintln("vein: --render needs FROM ≤ TO in seconds, SPEED > 0, EVERY ≥ 1, mode flow|intro|dupes")
         return 2
     }
     let scan = vein.Scan.new()
@@ -103,7 +103,7 @@ priv fn top_kind(a: vein.App) -> vein.Kind {
     best
 }
 
-fn render(move app: vein.App, move tape: Vec<Late>, from: f64, to: f64, speed: f64, every: u64, mode: str) -> u8 needs { ui.WindowHost, vein.MaterialHost, std.sys.Stdio } {
+fn render(move app: vein.App, move tape: Vec<Late>, from: f64, to: f64, speed: f64, every: u64, mode: str) -> u8 needs { ui.WindowHost, vein.MaterialHost, std.sys.Stdio, std.tasks.Tasks, std.os.Libc, std.sys.Fs, vein.WinScanSys } {
     let sh = ui.Window.open(W, H, "盘脉 Vein", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)
     if !sh.is_open() { return 3 }
     defer sh.close()
@@ -119,6 +119,7 @@ fn render(move app: vein.App, move tape: Vec<Late>, from: f64, to: f64, speed: f
     let last = (to * 60.0).to_u64()
     let end: u64 = 0
     let busiest: u64 = 0
+    let injected = false
     for frame in 0..last {
         if app.reading {
             let until = (frame.to_f64() * speed * 1.0e9 / 60.0).to_u64()
@@ -139,6 +140,14 @@ fn render(move app: vein.App, move tape: Vec<Late>, from: f64, to: f64, speed: f
             }
             if elapsed == 228 && app.flow.files.len() > 1 { app.act(.Trace(app.flow.files[1])) }
             if elapsed == 338 { app.act(.ThreeD(false)) }
+        } else if mode == "dupes" {
+            let elapsed = frame - end
+            if !injected {
+                injected = true
+                let report = vein.find_duplicates(app.disk.root)
+                app.show_dups(move report)
+            }
+            if elapsed == 30 && !app.dups_state.groups.is_empty() { app.act(.OpenDup(0)) }
         } else { script(mut app, frame - end) }
         let start = std.perf.now_ns()
         let _ = app.advance(dt)

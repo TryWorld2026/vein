@@ -118,6 +118,15 @@ pub fn main() -> u8 {
             if json { return scan_json(scan_root, seconds_now()) }
             return time_scan(scan_root, seconds_now())
         }
+        if !args.is_empty() && (args[0] == "--duplicates" || (args.len() > 1 && args[1] == "--duplicates")) {
+            let root_at: u64 = if args[0] == "--duplicates" { 1 } else { 0 }
+            if args.len() <= root_at { std.sys.Stdio.eprintln("usage: vein --duplicates ROOT [--json]"); return 2 }
+            let dup_root = windows_root(args[root_at], cwd)
+            if !is_dir(dup_root) { std.sys.Stdio.eprintln("vein: $dup_root is not a folder"); return 1 }
+            let json = false
+            for i in 0..args.len() { if args[i] == "--json" { json = true } }
+            return duplicates_cli(dup_root, json)
+        }
         let saved = load_settings()
         let from_args = !args.is_empty()
         let raw = if from_args { args[0].clone() } else if saved.root != "" { saved.root.clone() } else { home.clone() }
@@ -154,22 +163,27 @@ pub fn main() -> u8 {
         defer (move reviews).release()
         let updates: std.sync.Channel<Job> = std.sync.Channel.unbounded()
         defer (move updates).release()
+        let dups_jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
+        defer (move dups_jobs).release()
         let results: std.sync.Channel<Done> = std.sync.Channel.unbounded()
         defer (move results).release()
         let code: u8 = 0
         scope {
-            // Separate threads so a slow git probe or update download never holds up trash, reveal
-            // or opening a folder.
+            // Separate threads so a slow duplicate scan, git probe or update download never holds
+            // up trash, reveal or opening a folder.
             let fs_worker = fork { work_fs(jobs, results) }
             let review_worker = fork { work_review(reviews, results) }
             let update_worker = fork { work_update(updates, results) }
-            code = window(move app, saved, jobs, reviews, updates, results)
+            let dups_worker = fork { work_dups(dups_jobs, results) }
+            code = window(move app, saved, jobs, reviews, updates, dups_jobs, results)
             jobs.close()
             reviews.close()
             updates.close()
+            dups_jobs.close()
             fs_worker.join_ok()
             review_worker.join_ok()
             update_worker.join_ok()
+            dups_worker.join_ok()
         }
         code
     }
@@ -210,6 +224,14 @@ fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Fs, WinSca
     got.device == identity.device && got.ino == identity.ino
 }
 
+/// Like `same_folder`, but a file must also keep its size and write time, so a file edited after
+/// the duplicate scan is never moved to the Trash.
+fn same_file(path: str, identity: FolderId) -> bool needs { std.sys.Fs, WinScanSys } {
+    if identity.device == 0 || identity.ino == 0 { return false }
+    let got = path_identity(path)
+    got.device == identity.device && got.ino == identity.ino && got.seconds == identity.seconds && got.nanos == identity.nanos
+}
+
 /// Trash, recycle bin, reveal and open explorers: local actions that must stay responsive while
 /// a git check or an update download is running.
 fn work_fs(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, RecycleHost, WinScanSys } {
@@ -232,6 +254,14 @@ fn work_fs(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs {
                 } else { -2 }
                 let problem = recycle_problem(code)
                 let _ = results.try_send(.Trashed { node, problem })
+            }
+            .TrashFile { path, identity } => {
+                let code = if same_file(path, identity) {
+                    let wide = win_wide(path)
+                    RecycleHost.recycle(wide.view_of())
+                } else { -2 }
+                let problem = recycle_problem(code)
+                let _ = results.try_send(.DupTrashed { path, problem })
             }
             .Elevate { root } => {
                 let wide = win_wide(usual_path(root))
@@ -291,11 +321,30 @@ fn work_update(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) nee
     }
 }
 
+/// Duplicate scans and hashing: a separate worker, so a long hash never blocks Trash or reveal.
+fn work_dups(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
+        match move job {
+            .Dups { root, token } => {
+                let report = find_duplicates(root)
+                let _ = results.try_send(.DupsReady { token, report })
+            }
+            _ => {}
+        }
+        continue()
+    }
+}
+
 /// Writes the failures worth remembering to the log. Runs on the UI thread: workers cannot reach
 /// the logging services.
 fn log_done(done: Done) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
     if done is .Trashed { problem } {
         if problem != "" { log_line("trash", "problem=$problem") }
+    } else if done is .DupTrashed { path, problem } {
+        if problem != "" { log_line("dups", "trash failed problem=$problem path=$path") }
+    } else if done is .DupsReady { token, report } {
+        log_line("dups", "token=$token groups=${report.groups.len()} files=${report.candidates} ms=${report.elapsed_ms}")
     } else if done is .Checked { node, review } {
         log_line("git", "checked=$node verdict=${review.verdict}")
     } else if done is .UpdateChecked { code } {
@@ -353,6 +402,49 @@ fn scan_json(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
     0
 }
 
+/// `vein --duplicates ROOT` lists files with identical content, as text or JSON.
+fn duplicates_cli(root: str, json: bool) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio, std.sys.Fs, WinScanSys } {
+    let report = find_duplicates(root)
+    let out = ""
+    let waste: u64 = 0
+    for g in report.groups { waste += g.waste() }
+    if json {
+        out.push("{\"root\":${json_text(root)},\"files\":${report.files},\"candidates\":${report.candidates},\"groups\":${report.groups.len()},\"waste\":$waste,\"elapsed_ms\":${report.elapsed_ms},\"duplicates\":[")
+        let first = true
+        for g in report.groups {
+            if !first { out.push(",") }
+            first = false
+            out.push("{\"bytes\":${g.bytes},\"waste\":${g.waste()},\"copies\":[")
+            let first_file = true
+            for f in g.files {
+                if !first_file { out.push(",") }
+                first_file = false
+                out.push("{\"paths\":[")
+                let first_path = true
+                for p in f.paths {
+                    if !first_path { out.push(",") }
+                    first_path = false
+                    out.push(json_text(p))
+                }
+                out.push("]}")
+            }
+            out.push("]}")
+        }
+        out.push("]}\n")
+    } else {
+        let count = report.groups.len()
+        out.push("${count} duplicate ${if count == 1 { "group" } else { "groups" }}, ${count_text(report.candidates)} files, ${size_text(waste)} reclaimable in ${report.elapsed_ms} ms\n")
+        for g in report.groups {
+            out.push("${size_text(g.bytes)} × ${g.files.len()} = ${size_text(g.waste())}\n")
+            for f in g.files {
+                for p in f.paths { out.push("  $p\n") }
+            }
+        }
+    }
+    try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
 /// `vein ROOT --time` prints how long a scan takes, without a window.
 fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio, std.sys.Fs, WinScanSys } {
     let d = Disk.new(root, now)
@@ -376,7 +468,7 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, saved: Settings, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, BrandHost, RecycleHost, DropHost, PickHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Env, WinScanSys, WinScreenSys, Volume, std.sys.Clock, UpdateHost } {
+fn window(move app: App, saved: Settings, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, dups_jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, MaterialHost, BrandHost, RecycleHost, DropHost, PickHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Env, WinScanSys, WinScreenSys, Volume, std.sys.Clock, UpdateHost } {
     let (w, h) = initial_size(saved.width, saved.height)
     let sh = ui.Window.open(w, h, "盘脉 Vein", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
@@ -389,13 +481,13 @@ fn window(move app: App, saved: Settings, jobs: std.sync.Channel<Job>, reviews: 
     let scene = ui.Scene.open<Msg>(2048, w, h)
     app.act(.Rescan)
     let more = true
-    while more { more = session(mut app, mut sh, mut scene, jobs, reviews, updates, results) }
+    while more { more = session(mut app, mut sh, mut scene, jobs, reviews, updates, dups_jobs, results) }
     let _ = save_settings(app.settings())
     0
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, RecycleHost, PickHost, DropHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Env, WinScanSys, Volume, std.sys.Clock, UpdateHost } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, dups_jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, RecycleHost, PickHost, DropHost, std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Env, WinScanSys, Volume, std.sys.Clock, UpdateHost } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
@@ -406,7 +498,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     app.disk.now = seconds_now()
     scope {
         let reader = fork { scan.run(root) }
-        again = turn(mut app, mut sh, mut scene, scan, jobs, reviews, updates, results)
+        again = turn(mut app, mut sh, mut scene, scan, jobs, reviews, updates, dups_jobs, results)
         scan.cancel()
         scan.drain()
         reader.join_ok()
@@ -414,7 +506,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, RecycleHost, Volume, PickHost, DropHost, std.sys.Env, std.sys.Fs, std.sys.Clock, UpdateHost } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, reviews: std.sync.Channel<Job>, updates: std.sync.Channel<Job>, dups_jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, RecycleHost, Volume, PickHost, DropHost, std.sys.Env, std.sys.Fs, std.sys.Clock, UpdateHost } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -481,6 +573,7 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
             if j is .Scan { again = true }
             else if j is .Check { .. } { let _ = reviews.try_send(move j.clone()) }
             else if j is .UpdateCheck || j is .UpdatePrepare { .. } { let _ = updates.try_send(move j.clone()) }
+            else if j is .Dups { .. } { let _ = dups_jobs.try_send(move j.clone()) }
             else { let _ = jobs.try_send(move j.clone()) }
         }
         if again { return true }
