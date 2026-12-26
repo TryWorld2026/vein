@@ -23,22 +23,22 @@ pub fn log_line(kind: str, message: str) needs { std.sys.Env, std.sys.Fs, std.sy
 /// The same as `log_line`, at an explicit path whose directory already exists.
 pub fn log_line_at(path: str, kind: str, message: str) needs { std.sys.Fs, std.sys.Clock } {
     let line = "${stamp()} $kind $message\n"
-    let existing = read_log(path)
-    if existing is .Some(old) {
-        if old.len > LOG_MAX {
-            let moved = try { std.sys.Fs.rename(path, "${path}.old")?; true } catch { std.sys.IoError { .. } => false }
-            write_log(path, if moved { line } else { "${old}$line" })
+    let size = try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+    if size > LOG_MAX {
+        let moved = try { std.sys.Fs.rename(path, "${path}.old")?; true } catch { std.sys.IoError { .. } => false }
+        if moved {
+            write_log(path, line)
             return
         }
-        write_log(path, "${old}$line")
-        return
     }
-    write_log(path, line)
+    append_log(path, line)
 }
 
-/// The current log text, or none when the file does not exist or cannot be read.
-priv fn read_log(path: str) -> Option<str> needs { std.sys.Fs } {
-    try { .Some(std.sys.Fs.read_text(path)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None }
+/// Adds one line to the end of the file, creating it when missing, without rewriting what is there.
+priv fn append_log(path: str, line: str) needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path, .Append)? } catch { std.sys.IoError { .. } => return }
+    let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(line))?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Fs.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 priv fn write_log(path: str, text: str) needs { std.sys.Fs } {
