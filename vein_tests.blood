@@ -1239,6 +1239,27 @@ test "duplicate detection groups equal files and leaves lookalikes alone" {
     }
 }
 
+test "duplicate scans can be scoped to the focused folder" {
+    let a = with_item(.Node)
+    let scope = a.disk.path(1)
+    a.focus = 1
+    a.act(.DupsHere)
+    assert a.dups && !a.browse && a.dup_scope == scope && a.focus == 0
+    assert a.dups_state.phase == .Scanning && a.jobs.len() == 1
+    if a.jobs[0] is .Dups { root, .. } { assert root == scope } else { assert false }
+    let token = a.dup_token
+    a.take(.DupsReady { token, report: DupReport {} })
+    assert a.dups_state.phase == .Ready
+    a.jobs.clear()
+    a.act(.ScanDupsAll)
+    assert a.dup_scope == "" && a.dups_state.phase == .Scanning && a.dup_token == token + 1
+    assert a.jobs.len() == 1 && (a.jobs[0] is .Dups { root: "/x", .. })
+    a.jobs.clear()
+    a.act(.Duplicates(false))
+    a.act(.Browse)
+    assert !a.dups && a.browse
+}
+
 test "duplicate cleanup removes only the copies that were not kept" {
     let a = with_item(.Node)
     a.act(.Duplicates(true))

@@ -152,9 +152,11 @@ pub fn main() -> u8 {
         }
         let whole = root == "/" || (std.os.target_os() == 2 && root.len() == 3 && root.ends_with(":/"))
         let drives = fixed_drives()
+        let drive_spaces: Vec<Space> = []
+        for i in 0..drives.len() { drive_spaces.push(space_of(drives[i].clone())) }
         let disk = Disk.new(real_root(root), now)
         disk.protect = saved.protect.clone()
-        let app = App { place: short_place(root, home), home, whole, chinese, drives, disk, protect: saved.protect.clone(), space: space_of(root) }
+        let app = App { place: short_place(root, home), home, whole, chinese, drives, drive_spaces, disk, protect: saved.protect.clone(), space: space_of(root) }
         if args.len() > 1 && args[1] == "--render" { return vein.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -214,6 +216,13 @@ fn space_of(root: str) -> Space needs { Volume } {
     let (avail, total, free) = (0u64, 0u64, 0u64)
     if Volume.free_space(path.view_of(), mut avail, mut total, mut free) == 0 { return Space {} }
     Space { total, free: avail }
+}
+
+/// Refreshes capacities of all fixed drives for the overview.
+fn refresh_drive_spaces(mut a: App) needs { Volume } {
+    let out: Vec<Space> = []
+    for i in 0..a.drives.len() { out.push(space_of(a.drives[i].clone())) }
+    a.drive_spaces = move out
 }
 
 /// Compares the final folder against the identity captured when it was listed, so a path
@@ -329,6 +338,7 @@ fn work_dups(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, ctl: 
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {
             .Dups { root, token } => {
+                ctl.reset()
                 let report = find_duplicates_ctl(root, ctl)
                 let _ = results.try_send(.DupsReady { token, report })
             }
@@ -497,6 +507,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     app.jobs = []
     if !app.update.checked { app.begin_update(true) }
     app.space = space_of(root)
+    refresh_drive_spaces(mut app)
     app.disk.now = seconds_now()
     scope {
         let reader = fork { scan.run(root) }
@@ -583,7 +594,12 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
             if j is .Scan { again = true }
             else if j is .Check { .. } { let _ = reviews.try_send(move j.clone()) }
             else if j is .UpdateCheck || j is .UpdatePrepare { .. } { let _ = updates.try_send(move j.clone()) }
-            else if j is .Dups { .. } { dups_ctl.reset(); let _ = dups_jobs.try_send(move j.clone()) }
+            else if j is .Dups { .. } {
+                // A new duplicate job supersedes any scan already running on the worker.
+                dups_ctl.cancel()
+                dups_ctl.reset()
+                let _ = dups_jobs.try_send(move j.clone())
+            }
             else { let _ = jobs.try_send(move j.clone()) }
         }
         if again { return true }

@@ -696,6 +696,15 @@ priv fn dups_panel(a: App, mut v: ui.View<Msg>, w: f32) {
         v.text("none", empty, line)
         return
     }
+    if a.dup_scope != "" {
+        let scope_text = tr(a, "范围：${path_text(a, a.focus)}", "Scope")
+        v.spacer("ds0", .Fill, .Fixed(4.0))
+        v.row("dupScope", ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center, gap: 6.0 }) { mut v =>
+            v.text("scope", fit(mut v, scope_text, w - 78.0, ui.Font.sized(11.5, ui.FACE_MEDIUM), .Middle), font(mut v, 11.5, ui.FACE_MEDIUM, 0.68))
+            v.space()
+            v.button_box("whole", tr(a, "整盘查找", "Whole disk"), .Fixed(if a.chinese { 68.0 } else { 78.0 }), .Fixed(24.0), control_off(mut v, false, a.busy || a.reading), .ScanDupsAll)
+        }
+    }
     let rows = dup_rows(a)
     let pages = (n + rows - 1) / rows
     let page = std.num.min(s.page, pages - 1)
@@ -784,13 +793,34 @@ priv fn dups_group(a: App, gi: u64, mut v: ui.View<Msg>, w: f32) {
 /// Space by file type and the largest files of the whole scan, plus actions for the folder on the map.
 priv fn browse_panel(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
     v.row("focusActions", ui.Box { w: .Fixed(w), gap: 5.0, h: .Fixed(28.0) }) { mut v =>
+        let dupes_w: f32 = if a.chinese { 58.0 } else { 76.0 }
         v.button_box("open", tr(a, "打开", "Open"), .Fixed(if a.chinese { 50.0 } else { 52.0 }), .Fixed(28.0), control(mut v, false), .OpenFolder)
         v.button_box("copy", tr(a, "复制路径", "Copy Path"), .Fixed(if a.chinese { 78.0 } else { 84.0 }), .Fixed(28.0), control(mut v, false), .CopyPath)
+        v.button_box("dupesHere", tr(a, "查重", "Dupes here"), .Fixed(dupes_w), .Fixed(28.0), control(mut v, false), .DupsHere)
         if d.can_remove(a.focus) {
             let label = if a.armed { tr(a, "确认移至回收站", "Confirm move to Trash") } else { tr(a, "移至回收站", "Move to Trash") }
             let red = v.style(ui.Style { radius: 6.0, font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 4.0), opacity: if a.busy || a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
-            let room = w - 50.0 - 78.0 - 10.0 - (if a.chinese { 0.0 } else { 8.0 })
+            let room = w - 50.0 - 78.0 - dupes_w - 15.0 - (if a.chinese { 0.0 } else { 8.0 })
             v.button_box("drainFocus", label, .Fixed(room), .Fixed(28.0), red, .DrainFocus)
+        }
+    }
+    if a.drives.len() > 1 {
+        v.spacer("dv0", .Fill, .Fixed(8.0))
+        v.text("drivesTitle", tr(a, "驱动器总览", "Drives overview"), font(mut v, 12.0, ui.FACE_SEMIBOLD, 0.84))
+        v.spacer("dv1", .Fill, .Fixed(4.0))
+        for i in 0..a.drives.len() {
+            let dr = a.drives[i]
+            let sp = if i < a.drive_spaces.len() { a.drive_spaces[i] } else { Space {} }
+            let short: str = if dr.len() >= 2 { dr[0..2].clone() } else { dr.clone() }
+            let here = a.disk.root.starts_with(dr)
+            let cap = if sp.total > 0 { tr(a, "${size_text(sp.free)} 可用 / ${size_text(sp.total)}", "${size_text(sp.free)} free / ${size_text(sp.total)}") } else { tr(a, "容量未知", "Capacity unknown") }
+            v.row_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(28.0), align: .Center, gap: 7.0, style: v.style(ui.Style { radius: 6.0, bg: .Some(ink(if here { LIFTED } else { SOLID }, 0.95)), hover_bg: .Some(ink(LIFTED, 1.0)) }) }) { mut v =>
+                v.on_click(.Drive(dr.clone()))
+                v.text("dr", short, font(mut v, 12.5, ui.FACE_SEMIBOLD, 0.95))
+                v.space()
+                v.text("cap", fit(mut v, cap, w - 42.0, ui.Font.sized(11.0, ui.FACE_REGULAR), .Middle), font(mut v, 11.0, ui.FACE_REGULAR, 0.64))
+            }
+            v.spacer("dvg$i", .Fill, .Fixed(3.0))
         }
     }
     v.spacer("b0", .Fill, .Fixed(12.0))

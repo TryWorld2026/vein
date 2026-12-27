@@ -22,6 +22,7 @@ pub shareable extern service WinScanSys {
     fn get_file_information_by_handle_ex(h: u64, info_class: u32, mut buf: WinDirBuf, buf_size: u32) -> i32 = "GetFileInformationByHandleEx";
     fn close_handle(h: u64) -> i32 = "CloseHandle";
     fn get_last_error() -> u32 = "GetLastError";
+    fn mft_scan(@ptr root: [u16], @ptr out: [u16], cap: u32) -> i32 = "blood_vein_mft_scan";
 }
 
 /// Writes the NUL-terminated UTF-16 spelling of `path` into `out`, replacing what it held. A
@@ -142,11 +143,166 @@ pub fn Scan.collect_files(s: Scan) { s.all_files.store(true, .Release) }
 
 /// Lists everything below `root` and returns when all of it is in the channel.
 pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+    if std.os.target_os() == 2 && mft_scan_run(s, root) {
+        s.found.close()
+        return
+    }
     s.open.store(1, .Release)
     let _ = s.todo.send(Work { id: 0, path: root.clone() })
     let n = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
     std.tasks.parallel_for(n, |_: u64| -> () { list_all(s) })
     s.found.close()
+}
+
+priv const MFT_MASK: u64 = 281474976710655
+
+priv struct MftRec { ref: u64, parent: u64, size: u64, ftime: u64, attrs: u32, idx: u64, name: str, dir: bool }
+priv struct MftDir { mft_idx: u64, node: u32, path: str, identity: FolderId }
+
+/// Fast path: read the NTFS Master File Table directly when running as administrator. The C
+/// helper writes a compact record list; this converts it into the same Batch tree as the walker.
+/// Any failure returns false before sending a batch, so the normal scanner takes over cleanly.
+priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys } {
+    let root_id = path_identity(root)
+    if root_id.device == 0 || root_id.ino == 0 { return false }
+    let root_wide = win_wide(root)
+    let wide: buf<u16> = std.buf.filled<u16>(1024, 0u16)
+    let out: [u16] = std.buf.slice_mut<u16>(mut wide, 0, 1024)
+    let code = provide { WinScanSys } { WinScanSys.mft_scan(root_wide.view_of(), out, 1024u32) }
+    if code != 0 { return false }
+    let units: [u16] = std.buf.slice_mut<u16>(mut wide, 0, 1024)
+    let n: u64 = 0
+    while n < 1024 && units[n] != 0 { n += 1 }
+    if n == 0 { return false }
+    let temp = std.utf16.utf16_to_utf8_lossy(units[0..n])
+    let data = try { std.sys.Fs.read(temp)? } catch { std.sys.IoError { .. } => return false }
+    let _ = try { std.sys.Fs.remove(temp)?; true } catch { std.sys.IoError { .. } => false }
+    let bytes: [u8] = data.view_of()
+    if bytes.len < 32 { return false }
+    let src = bytes[0..bytes.len]
+    if std.bytes.load_u32_le(src, 0) != 826692685u32 || std.bytes.load_u32_le(src, 4) != 1u32 { return false }
+    let root_ref = std.bytes.load_u64_le(src, 8)
+    let count = std.bytes.load_u64_le(src, 16)
+    if (root_ref & MFT_MASK) != (root_id.ino & MFT_MASK) || count > 4_000_000 { return false }
+    let recs: Vec<MftRec> = []
+    recs.reserve(count)
+    let off: u64 = 32
+    let decoded: Vec<u16> = []
+    let i: u64 = 0
+    while i < count {
+        if off + 40 > bytes.len { return false }
+        let ref = std.bytes.load_u64_le(src, off)
+        let parent = std.bytes.load_u64_le(src, off + 8)
+        let size = std.bytes.load_u64_le(src, off + 16)
+        let ftime = std.bytes.load_u64_le(src, off + 24)
+        let attrs = std.bytes.load_u32_le(src, off + 32)
+        let units_n = std.bytes.load_u16_le(src, off + 36).to_u64()
+        let name_start = off + 40
+        if name_start + units_n * 2 > bytes.len || units_n == 0 { return false }
+        decoded.truncate(0)
+        for k in 0..units_n { decoded.push(std.bytes.load_u16_le(src, name_start + k * 2)) }
+        let name = std.utf16.utf16_to_utf8_lossy(decoded.view_of())
+        recs.push(MftRec { ref, parent, size, ftime, attrs, idx: ref & MFT_MASK, name, dir: (attrs & 16) != 0 })
+        off = name_start + units_n * 2
+        i += 1
+    }
+    let order: Vec<u32> = Vec.with_capacity(recs.len())
+    for j in 0..recs.len() { order.push(j.to_u32()) }
+    order.sort_by { (x: u32, y: u32) -> Ordering => (recs[x.to_u64()].parent & MFT_MASK).cmp(recs[y.to_u64()].parent & MFT_MASK) }
+    let root_idx = root_id.ino & MFT_MASK
+    let queue: Vec<MftDir> = []
+    queue.push(MftDir { mft_idx: root_idx, node: 0, path: root.clone(), identity: root_id })
+    let head: u64 = 0
+    let out_batch = Batch.new()
+    while head < queue.len() {
+        let mft_idx = queue[head].mft_idx
+        let node = queue[head].node
+        let base_path = queue[head].path.clone()
+        let dir_id = queue[head].identity
+        head += 1
+        let (lo, hi) = mft_child_range(order, recs, mft_idx)
+        let me = Listed { id: node, identity: dir_id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out_batch.kids.len().to_u32(), links_at: out_batch.links.len().to_u32() }
+        let aliases: u16 = 0
+        let k: u64 = lo
+        while k < hi {
+            let rec = recs[order[k].to_u64()]
+            k += 1
+            if rec.idx < 24 || win_skip(rec.attrs) { me.skipped = true; continue }
+            let is_dir = rec.dir
+            let name = rec.name
+            let nb = std.bytes.of_str(name)
+            let mark0 = mark_of(nb.view_of(), !is_dir)
+            let need_path = is_dir || s.all_files.load(.Acquire) || mark0 == GIT || mark0 == CACHE_TAG
+            let path = if need_path { join_path(base_path, name) } else { "" }
+            let modified = win_time((rec.ftime >> 32).to_u32(), (rec.ftime & 4294967295).to_u32())
+            let nanos = ((rec.ftime % 10_000_000) * 100).to_u32()
+            let key = rec.ref
+            let mark = if mark0 == CACHE_TAG { if !is_dir && key != 0 && valid_cache_tag(path, key, modified, nanos) { mark0 } else { 0 } } else { mark0 }
+            me.marks = me.marks | mark
+            let child_id = FolderId { device: root_id.device, ino: key, seconds: modified, nanos }
+            if is_dir {
+                if ascii_name(nb.view_of(), "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
+                if name == "$$Recycle.Bin" || name == "System Volume Information" { continue }
+                if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
+                let id = s.next_id.fetch_add(1, .Relaxed)
+                out_batch.add_kid_full(id, nb.view_of(), true, 0, 0, child_id, 8)
+                queue.push(MftDir { mft_idx: rec.idx, node: id, path, identity: child_id })
+            } else {
+                if mark0 != CARGO && ascii_name(nb.view_of(), "cargo.toml") { aliases = aliases | CARGO }
+                me.files += 1
+                if mark == GIT && linked_tree_dir(path) { me.marks = me.marks | LINKED }
+                me.newest = std.num.max(me.newest, modified)
+                let bytes_n = rec.size
+                let shared = key != 0
+                let type_ix = file_type_of(nb.view_of()).to_u8()
+                if !shared { me.types[type_ix.to_u64()] += bytes_n }
+                let id = if bytes_n >= BIG_FILE {
+                    let kid_id = s.next_id.fetch_add(1, .Relaxed)
+                    out_batch.add_kid_full(kid_id, nb.view_of(), false, if shared { 0 } else { bytes_n }, modified, child_id, type_ix)
+                    kid_id
+                } else {
+                    if !shared { me.loose += bytes_n }
+                    node
+                }
+                if shared && bytes_n > 0 { out_batch.links.push(Link { shared: key, id, bytes: bytes_n, type_ix }) }
+                if s.all_files.load(.Acquire) && bytes_n > 0 {
+                    let full = if need_path { path.clone() } else { join_path(base_path, name) }
+                    out_batch.files.push(FileHit { path: full, bytes: bytes_n, identity: child_id })
+                }
+            }
+        }
+        if aliases != 0 && !s.stop.load(.Acquire) {
+            me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(base_path))
+        }
+        me.kids_end = out_batch.kids.len().to_u32()
+        me.links_end = out_batch.links.len().to_u32()
+        out_batch.listed.push(me)
+        if out_batch.listed.len() >= 64 || out_batch.files.len() >= 2048 || out_batch.kids.len() >= 4096 {
+            s.send(mut out_batch)
+            if s.stop.load(.Acquire) { break }
+        }
+    }
+    s.send(mut out_batch)
+    true
+}
+
+priv fn mft_child_range(order: Vec<u32>, recs: Vec<MftRec>, want: u64) -> (u64, u64) {
+    let hi = order.len()
+    let left: u64 = 0
+    let right = hi
+    while left < right {
+        let mid = (left + right) / 2
+        let p = recs[order[mid].to_u64()].parent & MFT_MASK
+        if p < want { left = mid + 1 } else { right = mid }
+    }
+    let start = left
+    let right2 = hi
+    while left < right2 {
+        let mid = (left + right2) / 2
+        let p = recs[order[mid].to_u64()].parent & MFT_MASK
+        if p <= want { left = mid + 1 } else { right2 = mid }
+    }
+    (start, left)
 }
 
 /// Waits for the next batch. Nothing once the scan is over.

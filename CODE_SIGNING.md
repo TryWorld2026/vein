@@ -2,7 +2,9 @@
 
 Vein currently does **not** provide Authenticode code signing. The project's application to the [SignPath Foundation](https://signpath.org/) was not approved, so releases do not contain a trusted publisher signature.
 
-Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.2.2).
+Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.2.3).
+
+However, every release from v0.2.3 onward also ships `SHA256SUMS.txt.sig`, an ECDSA P-256 signature (SHA-256 digest, DER encoded) over `SHA256SUMS.txt`. The in-app updater verifies this signature against the public key embedded in `update_win.c` before trusting any checksum or downloading an installer. The matching public key is committed as [`release-signing-public.pem`](release-signing-public.pem).
 
 ## Release provenance
 
@@ -11,7 +13,7 @@ Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.e
 - **License:** MIT (`LICENSE`). Third-party MIT components and notices are listed in `THIRD_PARTY_NOTICES.md`.
 - **Build:** `vein.exe` and `Vein-Setup-<version>.exe` (Inno Setup installer) are built from source in this repository on GitHub-hosted runners by `.github/workflows/ci.yml` when a `v*` tag is pushed (or by the maintainer with `installer/build.ps1`).
 - **Metadata:** PE `ProductName` is `Vein`; `FileVersion` and `ProductVersion` match the release version. `installer/stamp-version.ps1` writes the version resource during the build.
-- **Provenance:** all source code used to build release artifacts is present in this repository; no prebuilt or proprietary binaries are included. Release assets include `SHA256SUMS.txt`.
+- **Provenance:** all source code used to build release artifacts is present in this repository; no prebuilt or proprietary binaries are included. Release assets include `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`.
 - **Signing status:** unsigned. The SignPath Foundation application was rejected, and the project does not use a self-signed certificate or claim a trusted publisher. If a trusted signing route becomes available, this file and the release notes will be updated before any signed release is published.
 
 ## Verifying an unsigned release
@@ -24,7 +26,13 @@ Get-Content .\SHA256SUMS.txt
 Get-AuthenticodeSignature .\Vein-Setup-<version>.exe | Format-List Status, SignerCertificate
 ```
 
-The first output must match the matching line in `SHA256SUMS.txt`. `Get-AuthenticodeSignature` is expected to report `NotSigned` for current releases.
+The first output must match the matching line in `SHA256SUMS.txt`. `Get-AuthenticodeSignature` is expected to report `NotSigned` for current releases. To verify the checksum signature offline with OpenSSL:
+
+```sh
+openssl dgst -sha256 -verify release-signing-public.pem -signature SHA256SUMS.txt.sig SHA256SUMS.txt
+```
+
+It should print `Verified OK`.
 
 Windows SmartScreen may show "Windows protected your PC" for unsigned executables; click "More info" → "Run anyway" only after verifying the hash and source.
 

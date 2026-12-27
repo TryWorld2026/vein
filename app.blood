@@ -23,7 +23,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate, Protect,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
-    Duplicates(bool), ScanDups, OpenDup(u64), KeepDup(u64), BackDup, MoveDups,
+    Duplicates(bool), DupsHere, ScanDups, ScanDupsAll, OpenDup(u64), KeepDup(u64), BackDup, MoveDups,
     PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
@@ -44,6 +44,8 @@ pub struct App {
     /// Show the whole disk: space by type and largest files, with cleanup one tab away.
     browse: bool = true
     drives: Vec<str> = []
+    /// Total and free bytes of every fixed drive, in the same order as `drives`.
+    drive_spaces: Vec<Space> = []
     /// Show the interface in Chinese (default) or English.
     chinese: bool = true
     disk: Disk
@@ -132,6 +134,8 @@ pub struct App {
     dup_token: u64 = 0
     /// The user asked to stop the duplicate scan; the worker stops at its next check.
     dup_cancel_pending: bool = false
+    /// When non-empty, duplicate scans only inspect this folder instead of the whole root.
+    dup_scope: str = ""
     /// Duplicate cleanup moved files; refresh the disk when leaving the duplicates view.
     dup_disk_stale: bool = false
 }
@@ -160,6 +164,8 @@ fn update_error(a: App, code: i32) -> str {
     if code == -8 { return tr(a, "SHA-256 校验失败", "SHA-256 verification failed") }
     if code == -9 { return tr(a, "无法启动安装程序", "Could not start the installer") }
     if code == -10 { return tr(a, "无法写入临时文件", "Could not write the update files") }
+    if code == -11 { return tr(a, "发布缺少签名文件 SHA256SUMS.txt.sig", "The release is missing its SHA256SUMS.txt.sig signature") }
+    if code == -12 { return tr(a, "更新签名校验失败，已拒绝安装", "The update signature is invalid; refusing to install") }
     tr(a, "更新失败（错误 $code）", "Update failed (error $code)")
 }
 
@@ -465,15 +471,17 @@ pub fn App.finish_empty_verify(mut a: App, free: u64) {
     }
 }
 
-/// Starts a fresh duplicate scan of the current root; an older reply is ignored by token.
+/// Starts a fresh duplicate scan of the current scope (or the whole root); an older reply is
+/// ignored by token.
 pub fn App.begin_dups_scan(mut a: App) {
-    if a.reading || a.dups_state.phase == .Scanning { return }
+    if a.reading || a.busy { return }
     a.dup_cancel_pending = false
     a.note = ""
     a.needs_admin = false
     a.dups_state = DupState { phase: .Scanning }
     a.dup_token += 1
-    a.jobs.push(.Dups { root: a.disk.root.clone(), token: a.dup_token })
+    let root = if a.dup_scope != "" { a.dup_scope.clone() } else { a.disk.root.clone() }
+    a.jobs.push(.Dups { root, token: a.dup_token })
 }
 
 /// Shows a ready report without queueing a scan; scripted renders use it.
@@ -854,11 +862,36 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.zoom = 1.0
             a.inward = true
             a.gate = ui.Rect.zero()
+            a.dup_scope = ""
             a.filter_changed()
             if a.dups_state.phase == .Idle { a.begin_dups_scan() }
         }
+        .DupsHere => {
+            if a.reading || a.busy || a.dups { return }
+            let scope = if a.focus == 0 { a.disk.root.clone() } else { a.disk.path(a.focus) }
+            if scope == "" { return }
+            a.browse = false
+            a.dups = true
+            a.filters = Filters {}
+            a.filters.trees = false
+            a.matches_only = false
+            a.focus = 0
+            a.past.clear()
+            a.cells.clear()
+            a.zoom = 1.0
+            a.inward = true
+            a.gate = ui.Rect.zero()
+            a.dup_scope = scope
+            a.filter_changed()
+            a.begin_dups_scan()
+        }
         .ScanDups => {
             if a.reading || a.busy || !a.dups { return }
+            a.begin_dups_scan()
+        }
+        .ScanDupsAll => {
+            if a.reading || a.busy || !a.dups { return }
+            a.dup_scope = ""
             a.begin_dups_scan()
         }
         .OpenDup(ix) => {
@@ -1214,6 +1247,7 @@ fn App.begin_scan(mut a: App, root: str) {
     a.dups_state = DupState {}
     a.dup_token += 1
     a.dup_disk_stale = false
+    a.dup_scope = ""
     a.results.clear()
     a.page = 0
     a.matches_only = false

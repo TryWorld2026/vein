@@ -103,6 +103,25 @@ jobs:
           ./vein.exe --version
           ./vein.exe . --time
 
+      - name: Scan performance guard
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'vein-perf-fixture'
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          for ($d = 0; $d -lt 40; $d++) {
+            $dir = Join-Path $root "d$d"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            for ($f = 0; $f -lt 50; $f++) {
+              [System.IO.File]::WriteAllText((Join-Path $dir "f$f.txt"), "ok")
+            }
+          }
+          $elapsed = Measure-Command { ./vein.exe --scan $root --json | Out-Null }
+          $ms = [math]::Round($elapsed.TotalMilliseconds)
+          Write-Host "scan fixture (2000 files): ${ms} ms"
+          if ($ms -gt 15000) { throw "Scan performance regression: ${ms} ms > 15000 ms" }
+
       - name: Upload executable artifact
         uses: actions/upload-artifact@v7
         with:
@@ -148,6 +167,19 @@ jobs:
           sha256sum vein.exe Vein-Setup-*.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Sign checksums
+        shell: bash
+        env:
+          VEIN_SIGNING_KEY: ${{ secrets.VEIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VEIN_SIGNING_KEY"
+          cd release-assets
+          printf '%s' "$VEIN_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/release-key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/release-key.pem" -out SHA256SUMS.txt.sig SHA256SUMS.txt
+          rm -f "$RUNNER_TEMP/release-key.pem"
+          test -s SHA256SUMS.txt.sig
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -163,13 +195,14 @@ jobs:
 
           ## Code signing policy
 
-          Current release builds are unsigned (the SignPath Foundation application was not approved). Verify downloads with SHA256SUMS.txt. Signing status, build provenance, and privacy policy: https://github.com/${GITHUB_REPOSITORY}/blob/main/CODE_SIGNING.md
+          Current release builds are not Authenticode-signed (the SignPath Foundation application was not approved). Verify downloads with SHA256SUMS.txt and its ECDSA P-256 signature SHA256SUMS.txt.sig. Signing status, build provenance, and privacy policy: https://github.com/${GITHUB_REPOSITORY}/blob/main/CODE_SIGNING.md
           EOF
           } > release-notes.md
           gh release create "${GITHUB_REF_NAME}" \
             release-assets/vein.exe \
             release-assets/Vein-Setup-*.exe \
             release-assets/SHA256SUMS.txt \
+            release-assets/SHA256SUMS.txt.sig \
             release-assets/LICENSE \
             release-assets/THIRD_PARTY_NOTICES.md \
             release-assets/CODE_SIGNING.md \

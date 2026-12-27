@@ -113,6 +113,88 @@ static int vein_status(HINTERNET request) {
 
 static LONG vein_nt(NTSTATUS status) { return (LONG)status; }
 
+// Release signing key (ECDSA P-256). The matching private key exists only in the
+// release workflow's VEIN_SIGNING_KEY secret; SHA256SUMS.txt.sig must verify with it.
+static const unsigned char VEIN_SUMS_X[32] = {
+    0xab,0xa0,0x97,0xe0,0x67,0xd2,0x36,0x33,0x70,0x30,0x03,0x34,0x3c,0x32,0x13,0xad,
+    0x35,0x5b,0x8a,0x4e,0xb8,0x43,0x52,0x0a,0x50,0xba,0xa0,0xe9,0x2c,0x63,0x7b,0x5b
+};
+static const unsigned char VEIN_SUMS_Y[32] = {
+    0xf7,0x5d,0x82,0xab,0xfc,0xbc,0x31,0x67,0x6d,0x15,0x29,0x46,0x0d,0xc1,0x5d,0x1f,
+    0xa2,0x4b,0x24,0x6a,0x88,0xc9,0x49,0x5b,0xd2,0x06,0xa9,0x8d,0xad,0xc4,0xfb,0x1d
+};
+
+static int vein_sha256_mem(const unsigned char *data, size_t len, unsigned char out[32]) {
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_HASH_HANDLE hash = NULL;
+    int rc = -1;
+    if (vein_nt(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0)) < 0) return -1;
+    if (vein_nt(BCryptCreateHash(alg, &hash, NULL, 0, NULL, 0, 0)) >= 0) {
+        size_t done = 0;
+        int ok = 1;
+        while (done < len) {
+            ULONG part = (ULONG)((len - done) > 0x10000000u ? 0x10000000u : (len - done));
+            if (vein_nt(BCryptHashData(hash, (PUCHAR)(data + done), part, 0)) < 0) { ok = 0; break; }
+            done += part;
+        }
+        if (ok && vein_nt(BCryptFinishHash(hash, out, 32, 0)) >= 0) rc = 0;
+    }
+    if (hash) BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return rc;
+}
+
+// OpenSSL emits an ECDSA signature as DER SEQUENCE { INTEGER r, INTEGER s }; CNG
+// verifies fixed-width r || s for P-256.
+static int vein_der_to_raw(const unsigned char *sig, size_t len, unsigned char out[64]) {
+    if (len < 8 || sig[0] != 0x30 || (sig[1] & 0x80)) return -1;
+    size_t seq = sig[1];
+    if (seq + 2 > len) return -1;
+    size_t pos = 2;
+    const unsigned char *parts[2] = { NULL, NULL };
+    size_t sizes[2] = { 0, 0 };
+    for (int i = 0; i < 2; i++) {
+        if (pos + 2 > 2 + seq || sig[pos] != 0x02) return -1;
+        size_t n = sig[pos + 1];
+        pos += 2;
+        if (n == 0 || pos + n > 2 + seq) return -1;
+        const unsigned char *p = sig + pos;
+        while (n > 0 && *p == 0) { p++; n--; }
+        if (n == 0 || n > 32) return -1;
+        parts[i] = p;
+        sizes[i] = n;
+        pos = (size_t)(p - sig) + n;
+    }
+    memset(out, 0, 64);
+    memcpy(out + 32 - sizes[0], parts[0], sizes[0]);
+    memcpy(out + 64 - sizes[1], parts[1], sizes[1]);
+    return 0;
+}
+
+static int vein_verify_sums_signature(const char *data, size_t len, const unsigned char *sig, size_t sig_len) {
+    unsigned char hash[32];
+    unsigned char raw[64];
+    if (vein_sha256_mem((const unsigned char *)data, len, hash) != 0) return -1;
+    if (vein_der_to_raw(sig, sig_len, raw) != 0) return -1;
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_KEY_HANDLE key = NULL;
+    unsigned char blob[8 + 64];
+    DWORD magic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC, cb = 32;
+    memcpy(blob, &magic, 4);
+    memcpy(blob + 4, &cb, 4);
+    memcpy(blob + 8, VEIN_SUMS_X, 32);
+    memcpy(blob + 40, VEIN_SUMS_Y, 32);
+    int ok = 0;
+    if (vein_nt(BCryptOpenAlgorithmProvider(&alg, BCRYPT_ECDSA_P256_ALGORITHM, NULL, 0)) >= 0 &&
+        vein_nt(BCryptImportKeyPair(alg, NULL, BCRYPT_ECCPUBLIC_BLOB, &key, blob, (ULONG)sizeof(blob), 0)) >= 0 &&
+        vein_nt(BCryptVerifySignature(key, NULL, hash, 32, raw, 64, 0)) >= 0) {
+        ok = 1;
+    }
+    if (key) BCryptDestroyKey(key);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    return ok ? 0 : -1;
+}
+
 static int vein_sha256_file(const wchar_t *path, unsigned char out[32]) {
     BCRYPT_ALG_HANDLE alg = NULL;
     BCRYPT_HASH_HANDLE hash = NULL;
@@ -324,8 +406,9 @@ int32_t blood_vein_update_prepare(const wchar_t *tag) {
     if (vein_prepare_paths(tag, dir, sizeof(dir) / sizeof(dir[0]),
                            installer, sizeof(installer) / sizeof(installer[0]),
                            sums_path, sizeof(sums_path) / sizeof(sums_path[0]), version) != 0) return -10;
-    wchar_t sums_url[512], exe_url[512];
+    wchar_t sums_url[512], sig_url[512], exe_url[512];
     if (swprintf(sums_url, sizeof(sums_url) / sizeof(sums_url[0]), L"%ls%ls/SHA256SUMS.txt", VEIN_DOWNLOAD_ROOT, tag) < 0) return -4;
+    if (swprintf(sig_url, sizeof(sig_url) / sizeof(sig_url[0]), L"%ls%ls/SHA256SUMS.txt.sig", VEIN_DOWNLOAD_ROOT, tag) < 0) return -4;
     if (swprintf(exe_url, sizeof(exe_url) / sizeof(exe_url[0]), L"%ls%ls/Vein-Setup-%ls.exe", VEIN_DOWNLOAD_ROOT, tag, version) < 0) return -4;
 
     HINTERNET session = vein_session();
@@ -341,6 +424,20 @@ int32_t blood_vein_update_prepare(const wchar_t *tag) {
         WinHttpCloseHandle(session);
         return rc;
     }
+    char *sig = NULL;
+    size_t sig_len = 0;
+    if (vein_http_memory(session, sig_url, &sig, &sig_len, &status) != 0) {
+        free(sums);
+        WinHttpCloseHandle(session);
+        return status == 404 ? -11 : -2;
+    }
+    if (vein_verify_sums_signature(sums, sums_len, (const unsigned char *)sig, sig_len) != 0) {
+        free(sig);
+        free(sums);
+        WinHttpCloseHandle(session);
+        return -12;
+    }
+    free(sig);
     char exe_name[128];
     // The filename is ASCII; build it without depending on narrow/wide printf behavior.
     size_t en = 0;

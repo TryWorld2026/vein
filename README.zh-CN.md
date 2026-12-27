@@ -24,14 +24,14 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.2.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.3.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.2.2 构建未签名（SignPath Foundation 申请未通过），首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+当前 v0.2.3 构建未做 Authenticode 签名（SignPath Foundation 申请未通过），但每个 Release 附带 `SHA256SUMS.txt` 的 ECDSA P-256 签名（`SHA256SUMS.txt.sig`），内置更新器会自动验签；首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
 ## 代码签名与校验
 
-Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation 的免费签名申请未通过，因此不宣称由 SignPath 或任何受信任发布者签名。所有 Release 由 GitHub Actions 从本仓库提交构建，请使用附带的 `SHA256SUMS.txt` 校验下载文件。
+Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation 的免费签名申请未通过，因此不宣称由 SignPath 或任何受信任发布者签名。所有 Release 由 GitHub Actions 从本仓库提交构建，请使用附带的 `SHA256SUMS.txt` 校验下载文件；其 ECDSA P-256 签名 `SHA256SUMS.txt.sig` 由应用内更新器使用 `update_win.c` 中的公钥校验。
 
 - **签名状态、构建来源与校验**：[CODE_SIGNING.md](CODE_SIGNING.md)
 - **Privacy policy**：Vein 不收集、不上传遥测或使用数据；启动时与用户手动检查更新时会请求 GitHub Release 元数据比较版本，仅当用户确认更新后才下载安装包并按发布页的 `SHA256SUMS.txt` 校验；仅当用户主动触发 Git worktree 在线检查且本机有 `gh` 时，才通过本地 `gh` 查询 GitHub PR 状态。This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
@@ -44,12 +44,12 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 
 ## 功能
 
-- **实时扫描与矩形树图**：Win32 `GetFileInformationByHandleEx` 批量读取目录，16 个扫描工作线程、大文件（≥ 1 MB）直读 `CreateFileW` 快速路径、长路径（`\\?\`）扩展长度目录句柄，扫描过程中树图实时生长；进度显示文件数、文件夹数、已读逻辑字节与耗时，`取消扫描` 会停止读取并保留已扫描结果
+- **实时扫描与矩形树图**：以管理员身份运行时在 NTFS 卷上直接读取 `$MFT`（支持驻留/非驻留 `$DATA`、扩展属性，跳过元数据记录），否则回退到 Win32 扫描器；回退路径使用 `GetFileInformationByHandleEx` 批量读取目录、16 个扫描工作线程、大文件（≥ 1 MB）直读 `CreateFileW` 快速路径与长路径（`\\?\`）扩展长度目录句柄。扫描过程中树图实时生长；进度显示文件数、文件夹数、已读逻辑字节与耗时，`取消扫描` 会停止读取并保留已扫描结果
 - **保护文件夹**：在文件夹卡片上点击`保护`即可添加路径规则（写入设置文件 `protect=`）；被保护的文件夹及其下所有子项无法移至回收站，跨重新扫描保留，可在卡片上`取消保护`
-- **盘符切换**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描；一次仍只处理一个根目录
+- **盘符切换与磁盘总览**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描；浏览页还显示各固定盘的已用/总容量与剩余空间（定期及清理后刷新），点击即可切换磁盘；一次仍只处理一个根目录
 - **文件夹选择与拖放**：点击 `选择文件夹…` 打开系统文件夹选择器，或直接把文件夹拖到窗口即可扫描该目录；文件与特殊位置会给出明确提示
 - **浏览模式**：`浏览` 标签展示当前磁盘的文件夹结构与 ≥ 1 MB 文件（搜索与筛选在停止输入 0.12 秒后更新；实时扫描期间仅当视图增长 2% 或经过 0.6 秒才重算布局，而非每帧重算），点击地图上的文件夹直接进入，点击文件显示卡片（`打开`、`复制路径`、`移至回收站`）；`Ctrl+点击`文件夹可选中并直接`移至回收站`，进入文件夹后右侧顶部也可移除当前文件夹（也可点击面包屑进入上级/下级）；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
-- **重复文件**：`重复` 标签扫描当前根目录的全部文件，先按大小分组，对 >128 KiB 的候选先用首尾 64 KiB SHA-256 预筛，只对剩余可疑文件完整计算哈希，按可释放空间从大到小列出内容相同的文件组。运行中的扫描可以取消并保留已找到的分组；打开一组可选择保留哪一份（受保护文件夹与 `.git` 元数据会被拒绝；硬链接一起移动），确认后将其余副本移入回收站；离开重复视图时自动重新扫描刷新磁盘图。零字节文件与硬链接重复会被正确处理，扫描后被修改的文件会因身份/时间校验被拒绝。
+- **重复文件**：`重复` 标签扫描当前根目录（或在浏览页通过`查重`只扫描所选子目录）的全部文件，先按大小分组，对 >128 KiB 的候选先用首尾 64 KiB SHA-256 预筛，只对剩余可疑文件完整计算哈希，按可释放空间从大到小列出内容相同的文件组。运行中的扫描可以取消并保留已找到的分组；打开一组可选择保留哪一份（受保护文件夹与 `.git` 元数据会被拒绝；硬链接一起移动），确认后将其余副本移入回收站；离开重复视图时自动重新扫描刷新磁盘图。零字节文件与硬链接重复会被正确处理，扫描后被修改的文件会因身份/时间校验被拒绝。
 - **四视图**：`浏览`（通用磁盘查看）/ `清理`（15 类可回收空间、筛选、批量清理）/ `重复`（重复文件检测与清理）/ `树`（Git worktree 检查）
 - **液体材质**：`vessel_fs`（血管液面 + 波动 + 玻璃肩部）、`halo_fs`（光晕）、`flow_fs`（3D 流体）三套 HLSL 着色器，由系统 `d3dcompiler_47.dll` 运行时编译并注册到 UI 材质管线
 - **3D 剖切视图**：`3D` 按钮进入，拖动旋转、点击追踪文件或文件夹，`平面` 返回树图
@@ -94,13 +94,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.2 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.3 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
 
 单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.2
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.3
 ```
 
 推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。

@@ -24,14 +24,14 @@ Windows 10/11 x64 installers and executables are published on [Releases](https:/
 Every release includes `SHA256SUMS.txt` for verifying SHA-256 checksums:
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.2.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.3.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-Current v0.2.2 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
+Current v0.2.3 builds are not Authenticode-signed (the SignPath Foundation application was not approved); each release also ships an ECDSA P-256 signature over `SHA256SUMS.txt` (`SHA256SUMS.txt.sig`), verified automatically by Vein's updater. On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
 
 ## Code signing and verification
 
-Vein releases currently have no Authenticode code signing. The SignPath Foundation application was not approved, so the project does not claim to be signed by SignPath or any trusted publisher. All releases are built by GitHub Actions from commits in this repository; verify downloaded files with the bundled `SHA256SUMS.txt`.
+Vein releases currently have no Authenticode code signing. The SignPath Foundation application was not approved, so the project does not claim to be signed by SignPath or any trusted publisher. All releases are built by GitHub Actions from commits in this repository; verify downloaded files with the bundled `SHA256SUMS.txt`, whose ECDSA P-256 signature `SHA256SUMS.txt.sig` is checked by the in-app updater using the key in `update_win.c`.
 
 - **Signing status, provenance, and verification**: [CODE_SIGNING.md](CODE_SIGNING.md)
 - **Privacy policy**: Vein does not collect or upload telemetry or usage data. At startup and when the user checks for updates, Vein requests GitHub release metadata to compare the installed version; an installer is downloaded only after the user confirms Update and is verified against the release's `SHA256SUMS.txt`. When the user explicitly triggers the online Git worktree check and `gh` is available locally, it queries GitHub PR status through the local `gh` CLI. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
@@ -44,12 +44,12 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 
 ## Features
 
-- **Live scan and treemap**: batch directory reads via Win32 `GetFileInformationByHandleEx`, 16 scanner workers with a 1 MB direct `CreateFileW` path for large files, long-path (`\\?\`) extended-length directory handles, and a treemap that grows while the scan is running; progress shows files, folders, logical bytes, and elapsed time, and `Cancel scan` stops reading while keeping what was found
+- **Live scan and treemap**: on NTFS volumes when running as administrator, reads the `$MFT` directly (resident/nonresident `$DATA`, extension attributes, metadata records skipped) and falls back to the Win32 scanner otherwise; the fallback uses batch directory reads via `GetFileInformationByHandleEx`, 16 scanner workers with a 1 MB direct `CreateFileW` path for large files, and long-path (`\\?\`) extended-length directory handles. The treemap grows while the scan is running; progress shows files, folders, logical bytes, and elapsed time, and `Cancel scan` stops reading while keeping what was found
 - **Protected folders**: Protect any folder card with its `Protect` button to add a path rule (settings file `protect=` entries); protected folders and everything below them cannot be moved to the Recycle Bin, persist across rescans, and can be unprotected from the card.
-- **Drive switching**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. One root is processed at a time.
+- **Drive switching and overview**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. Browse also shows a drives overview with each fixed drive's free/total space (refreshed periodically and after cleanup) and selects a drive on click. One root is processed at a time.
 - **Folder picker and drag-and-drop**: `Choose folder…` opens the native Windows folder picker, or drop a folder onto the window to scan it directly. Files and special locations are rejected with a clear message.
 - **Browse mode**: the `Browse` tab shows the folder structure and files ≥ 1 MB of the current disk (search and filter results update after a 0.12 s typing pause; the treemap layout is recomputed during a live scan when the view has grown 2% or after 0.6 s instead of every frame). Click a folder on the map to enter it directly, or click a file to open its card (`Open`, `Copy Path`, `Move to Trash`). `Ctrl+click` a folder to select it and move it directly to Trash; after entering a folder, the top of the right panel can also remove the current folder (breadcrumbs navigate up and down as well). The right side shows a live space-by-type breakdown (Video / Images / Audio / Archives / Documents / Code / Programs / Disk images / Other) and the global top 200 largest files (≥ 1 MB). Folders with recorded identity and files ≥ 1 MB can be removed; files smaller than 1 MB only count toward totals and are not individually removable.
-- **Duplicate files**: the `Dupes` tab scans every file of the current root, groups same-size files, pre-filters large candidates with head/tail SHA-256 and fully hashes only lookalikes, and lists equal-content groups largest reclaimable space first. A running scan can be cancelled and keeps the groups already found; open a group to pick the copy to keep (protected folders and `.git` metadata are refused; hard links move together), then confirm moving the other copies to the Recycle Bin; the disk map refreshes when leaving the view. Zero-byte files and hard-link duplicates are handled, and files edited after the scan are rejected by the identity/time check.
+- **Duplicate files**: the `Dupes` tab scans every file of the current root (or just a chosen subfolder via `Dupes here` in Browse), groups same-size files, pre-filters large candidates with head/tail SHA-256 and fully hashes only lookalikes, and lists equal-content groups largest reclaimable space first. A running scan can be cancelled and keeps the groups already found; open a group to pick the copy to keep (protected folders and `.git` metadata are refused; hard links move together), then confirm moving the other copies to the Recycle Bin; the disk map refreshes when leaving the view. Zero-byte files and hard-link duplicates are handled, and files edited after the scan are rejected by the identity/time check.
 - **Four views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Dupes` (duplicate file detection and cleanup) / `Trees` (Git worktree check)
 - **Liquid materials**: `vessel_fs` (vessel surface + waves + glass shoulder), `halo_fs` (halo), and `flow_fs` (3D fluid) are three HLSL shaders compiled at runtime by the system `d3dcompiler_47.dll` and registered with the UI material pipeline
 - **3D cutaway view**: open with the `3D` button, drag to rotate, click to trace a file or folder, and use `Flat` to return to the treemap
@@ -94,13 +94,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.2 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.3 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
 ```
 
 To stamp PE version information separately when building and running `vein.exe`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.2
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.3
 ```
 
 Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version information, generate `SHA256SUMS.txt`, and create a GitHub Release.
