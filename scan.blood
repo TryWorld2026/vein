@@ -163,6 +163,10 @@ priv struct MftDir { mft_idx: u64, node: u32, path: str, identity: FolderId }
 /// helper writes a compact record list; this converts it into the same Batch tree as the walker.
 /// Any failure returns false before sending a batch, so the normal scanner takes over cleanly.
 priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys } {
+    // The MFT describes a whole volume; subfolder scans use the faster directory walker.
+    let end = root.len
+    while end > 0 && (root.byte(end - 1) == 92u8 || root.byte(end - 1) == 47u8) { end -= 1 }
+    if end < 2 || end > 3 || root.byte(1) != 58u8 { return false }
     let root_id = path_identity(root)
     if root_id.device == 0 || root_id.ino == 0 { return false }
     let root_wide = win_wide(root)
