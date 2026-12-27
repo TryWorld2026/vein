@@ -4,6 +4,17 @@ namespace vein
 
 @derive(Copy, Eq) pub enum DupPhase { Idle, Scanning, Ready }
 
+/// Shared stop flag for one duplicate scan. The window and the worker hold views of the same cell.
+pub struct DupCtl { stop: std.sync.Atomic<bool> }
+
+pub fn DupCtl.new() -> DupCtl { DupCtl { stop: std.sync.Atomic.new(false) } }
+pub fn DupCtl.reset(s: DupCtl) { s.stop.store(false, .Release) }
+pub fn DupCtl.cancel(s: DupCtl) { s.stop.store(true, .Release) }
+pub fn DupCtl.is_cancelled(s: DupCtl) -> bool { s.stop.load(.Acquire) }
+
+priv const PREFILTER_BYTES: u64 = 65_536
+priv const PREFILTER_LIMIT: u64 = 131_072
+
 /// One file inside a duplicate group, with every hard link name that reaches its blocks.
 pub struct DupFile { pub paths: Vec<str> = [], pub bytes: u64, pub identity: FolderId }
 
@@ -15,6 +26,7 @@ pub struct DupReport {
     pub files: u64 = 0
     pub candidates: u64 = 0
     pub elapsed_ms: u64 = 0
+    pub cancelled: bool = false
 }
 
 /// What the duplicates view holds: the last result, which group is open, and cleanup progress.
@@ -34,6 +46,7 @@ pub struct DupState {
     pub pending: u64 = 0
     pub moved: u64 = 0
     pub failed: u64 = 0
+    pub cancelled: bool = false
 }
 
 pub fn DupGroup.waste(g: DupGroup) -> u64 {
@@ -153,33 +166,44 @@ pub fn DupScan.add_batch(mut s: DupScan, move files: Vec<FileHit>) {
 
 /// Hashes every same-size candidate and returns the equal-content groups, largest waste first.
 pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
+    let ctl = DupCtl.new()
+    s.finish_watch(ctl)
+}
+
+/// Same as `finish`, stopping between files when `ctl` is cancelled. Groups finished before the
+/// stop are kept.
+pub fn DupScan.finish_watch(mut s: DupScan, ctl: DupCtl) -> Vec<DupGroup> needs { std.sys.Fs } {
     let pool: std.Map<u64, DupGroup> = std.Map.new()
     let by_waste: std.Map<u64, Vec<u64>> = std.Map.new()
     let groups: Vec<DupGroup> = []
     for item in mut s.buckets {
+        if ctl.is_cancelled() { break }
         let bucket = std.mem.replace(mut item, [])
-        let by_hash: std.Map<str, Vec<DupFile>> = std.Map.new()
+        let by_prefix: std.Map<str, Vec<DupFile>> = std.Map.new()
         for f in move bucket {
-            let hash = file_hash(f.paths[0])
-            if hash is .Some(h) {
-                if by_hash.contains(h) {
-                    let list = by_hash.remove(h)
+            if ctl.is_cancelled() { break }
+            let prefix = file_prefix(f.paths[0], f.bytes)
+            if prefix is .Some(p) {
+                if by_prefix.contains(p) {
+                    let list = by_prefix.remove(p)
                     if list is .Some(found) {
                         found.push(move f)
-                        by_hash.insert(h, move found)
+                        by_prefix.insert(p, move found)
                     }
                 } else {
                     let list: Vec<DupFile> = []
                     list.push(move f)
-                    by_hash.insert(h, move list)
+                    by_prefix.insert(p, move list)
                 }
             }
         }
-        for h in by_hash.keys() {
-            let found = by_hash.remove(h)
-            if found is .Some(files) {
-                if files.len() >= 2 {
-                    let bytes = files[0].bytes
+        for p in by_prefix.keys() {
+            if ctl.is_cancelled() { break }
+            let same_prefix = by_prefix.remove(p)
+            if same_prefix is .Some(files) {
+                if files.len() < 2 { continue }
+                let bytes = files[0].bytes
+                if bytes <= PREFILTER_LIMIT {
                     for f in mut files {
                         let id = f.identity
                         if id.ino != 0 {
@@ -187,12 +211,52 @@ pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
                             if s.links.contains(key) {
                                 let extra = s.links.remove(key)
                                 if extra is .Some(names) {
-                                    for p in move names { f.paths.push(move p) }
+                                    for p2 in move names { f.paths.push(move p2) }
                                 }
                             }
                         }
                     }
                     groups.push(DupGroup { bytes, files: move files })
+                } else {
+                    let by_hash: std.Map<str, Vec<DupFile>> = std.Map.new()
+                    for f in move files {
+                        if ctl.is_cancelled() { break }
+                        let hash = file_hash(f.paths[0])
+                        if hash is .Some(h) {
+                            if by_hash.contains(h) {
+                                let list = by_hash.remove(h)
+                                if list is .Some(found) {
+                                    found.push(move f)
+                                    by_hash.insert(h, move found)
+                                }
+                            } else {
+                                let list: Vec<DupFile> = []
+                                list.push(move f)
+                                by_hash.insert(h, move list)
+                            }
+                        }
+                    }
+                    for h in by_hash.keys() {
+                        if ctl.is_cancelled() { break }
+                        let found = by_hash.remove(h)
+                        if found is .Some(matched) {
+                            if matched.len() >= 2 {
+                                for f in mut matched {
+                                    let id = f.identity
+                                    if id.ino != 0 {
+                                        let key = id.ino ^ (id.device << 32) ^ (id.device >> 32)
+                                        if s.links.contains(key) {
+                                            let extra = s.links.remove(key)
+                                            if extra is .Some(names) {
+                                                for p2 in move names { f.paths.push(move p2) }
+                                            }
+                                        }
+                                    }
+                                }
+                                groups.push(DupGroup { bytes, files: move matched })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -232,23 +296,42 @@ pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
 
 /// Scans `root` and hashes same-size files. Unreadable files are skipped, never guessed equal.
 pub fn find_duplicates(root: str) -> DupReport needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+    let ctl = DupCtl.new()
+    find_duplicates_ctl(root, ctl)
+}
+
+/// Same as `find_duplicates`, with a shared stop flag so the user can cancel a long scan.
+pub fn find_duplicates_ctl(root: str, ctl: DupCtl) -> DupReport needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
     let start = std.perf.now_ns()
     let scan = Scan.new()
     scan.collect_files()
     defer (move scan).close()
     let acc = DupScan.new()
+    let cancelled = false
     scope {
         let reader = fork { scan.run(root) }
         while scan.next() is .Some(batch) {
+            if ctl.is_cancelled() {
+                cancelled = true
+                break
+            }
             acc.add_batch(move batch.files)
+        }
+        if cancelled {
+            scan.cancel()
+            scan.drain()
         }
         reader.join_ok()
     }
     let files = acc.files()
-    let groups = acc.finish()
+    let groups: Vec<DupGroup> = []
+    if !cancelled {
+        groups = acc.finish_watch(ctl)
+    }
+    let stopped = cancelled || ctl.is_cancelled()
     let candidates: u64 = 0
     for g in groups { candidates += g.files.len() }
-    DupReport { groups, files, candidates, elapsed_ms: (std.perf.now_ns() - start) / 1_000_000 }
+    DupReport { groups, files, candidates, elapsed_ms: (std.perf.now_ns() - start) / 1_000_000, cancelled: stopped }
 }
 
 /// SHA-256 of a file as lowercase hex; nothing when it cannot be opened or read entirely.
@@ -267,7 +350,10 @@ pub fn file_hash(path: str) -> Option<str> needs { std.sys.Fs } {
     }
     let _ = try { std.sys.Fs.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
     if !ok { return .None }
-    let digest = h.finish()
+    .Some(digest_hex(h.finish()))
+}
+
+fn digest_hex(digest: [u8; 32]) -> str {
     let hex = "0123456789abcdef"
     let out = ""
     for b in digest {
@@ -276,7 +362,22 @@ pub fn file_hash(path: str) -> Option<str> needs { std.sys.Fs } {
         out.push(hex[hi..hi + 1])
         out.push(hex[lo..lo + 1])
     }
-    .Some(move out)
+    out
+}
+
+/// Head and tail SHA-256 of a large file, or its full SHA-256 when it is small enough. Files
+/// sharing this cheap fingerprint get the full hash; files that differ here never do.
+fn file_prefix(path: str, bytes: u64) -> Option<str> needs { std.sys.Fs } {
+    if bytes <= PREFILTER_LIMIT { return file_hash(path) }
+    let fd = try { std.sys.Fs.open(path, .Read)? } catch { std.sys.IoError { .. } => return .None }
+    let head: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, 0, PREFILTER_BYTES)?) } catch { std.sys.IoError { .. } => .None }
+    let tail: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, bytes - PREFILTER_BYTES, PREFILTER_BYTES)?) } catch { std.sys.IoError { .. } => .None }
+    let _ = try { std.sys.Fs.close(move fd)?; true } catch { std.sys.IoError { .. } => false }
+    if head is .None || tail is .None { return .None }
+    let h = std.crypto.Sha256.new()
+    if head is .Some(first) { h.update(first.view_of()) }
+    if tail is .Some(last) { h.update(last.view_of()) }
+    .Some(digest_hex(h.finish()))
 }
 
 pub fn hash_text(hash: str) -> str {

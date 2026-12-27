@@ -175,6 +175,7 @@ priv fn list_all(s: Scan) needs { std.sys.Fs, WinScanSys } {
     let out = Batch.new()
     let scratch = Scratch.new()
     let sent = std.perf.now_ns()
+    let early = true
     loop {
         if mine.is_empty() {
             // Nobody may wait for this batch while this worker sleeps.
@@ -189,7 +190,12 @@ priv fn list_all(s: Scan) needs { std.sys.Fs, WinScanSys } {
         if !s.stop.load(.Acquire) { s.list(job, mut mine, mut out, mut scratch) }
         let added = mine.len() - known
         let now = std.perf.now_ns()
-        if out.listed.len() >= 512 || out.files.len() >= 2048 || now - sent > 30_000_000 { s.send(mut out); sent = now }
+        let eager = early && (out.listed.len() >= 4 || out.files.len() >= 64 || now - sent > 5_000_000)
+        if eager || out.listed.len() >= 512 || out.files.len() >= 2048 || now - sent > 30_000_000 {
+            s.send(mut out)
+            sent = now
+            early = false
+        }
         // Count the new folders before this one is done, so the count cannot reach zero early.
         if added > 0 { let _ = s.open.fetch_add(added, .AcqRel) }
         if s.open.fetch_sub(1, .AcqRel) == 1 { s.send(mut out); s.todo.close() }

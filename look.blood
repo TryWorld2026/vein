@@ -658,7 +658,12 @@ priv fn dups_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let s: view DupState = a.dups_state
     let line = font(mut v, 12.5, ui.FACE_MEDIUM, 0.78)
     if s.phase == .Scanning {
-        v.text("dupsScan", tr(a, "正在查找重复文件并比对内容…", "Finding duplicate files and comparing contents…"), line)
+        v.row("dupsScanRow", ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center, gap: 6.0 }) { mut v =>
+            v.text("dupsScan", tr(a, "正在查找重复文件并比对内容…", "Finding duplicate files and comparing contents…"), line)
+            v.space()
+            let label = if a.dup_cancel_pending { tr(a, "正在取消…", "Cancelling…") } else { tr(a, "取消查找", "Cancel scan") }
+            v.button_box("cancelDups", label, .Fixed(if a.chinese { 78.0 } else { 96.0 }), .Fixed(24.0), control_off(mut v, false, a.dup_cancel_pending), .CancelScan)
+        }
         v.spacer("dgn0", .Fill, .Fixed(8.0))
         let hint = tr(a, "文件较多时可能需要一些时间；结果按可释放空间从大到小排序。", "Large folders can take a while. Results are ordered by reclaimable space.")
         v.text_box("dupsHint", hint, .Fixed(w), .Hug, font(mut v, 12.0, ui.FACE_REGULAR, 0.66))
@@ -687,7 +692,8 @@ priv fn dups_panel(a: App, mut v: ui.View<Msg>, w: f32) {
     v.spacer("dn1", .Fill, .Fixed(8.0))
     let n = s.groups.len()
     if n == 0 {
-        v.text("none", tr(a, "没有发现内容相同的文件。", "No duplicate files found."), line)
+        let empty = if s.cancelled { tr(a, "已取消查找。", "Duplicate scan cancelled.") } else { tr(a, "没有发现内容相同的文件。", "No duplicate files found.") }
+        v.text("none", empty, line)
         return
     }
     let rows = dup_rows(a)

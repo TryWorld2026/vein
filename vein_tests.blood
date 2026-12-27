@@ -1326,3 +1326,76 @@ test "duplicate cleanup refuses a protected copy and allows keeping it" {
     a.act(.MoveDups)
     assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .TrashFile { path: "D:/root/one.bin", .. })
 }
+
+test "duplicate prefilter only groups files with equal full contents" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veinpre")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.text.replace(dir.path(), "\\", "/")
+        let common = ""
+        for i in 0..65_536 { common.push("x") }
+        for i in 0..68_928 { common.push("a") }
+        for i in 0..65_536 { common.push("x") }
+        let other = ""
+        for i in 0..65_536 { other.push("x") }
+        for i in 0..68_928 { other.push("b") }
+        for i in 0..65_536 { other.push("x") }
+        std.sys.Fs.write("${root}/a.bin", std.bytes.of_str(common))?
+        std.sys.Fs.write("${root}/b.bin", std.bytes.of_str(common))?
+        std.sys.Fs.write("${root}/c.bin", std.bytes.of_str(other))?
+        let report = find_duplicates(root)
+        assert !report.cancelled && report.groups.len() == 1
+        assert report.groups[0].files.len() == 2 && report.groups[0].bytes == 200_000
+        for f in report.groups[0].files {
+            assert !f.paths[0].ends_with("/c.bin")
+        }
+    }
+}
+
+test "emptying the Recycle Bin reports the measured free space" {
+    let a = with_item(.Node)
+    a.trash_items = 2
+    a.trash_bytes = 4096
+    a.trash_known = true
+    a.space = Space { total: 100_000, free: 40_000 }
+    a.act(.AskEmptyTrash)
+    a.act(.ConfirmEmptyTrash)
+    assert a.empty_free_before == 40_000 && a.empty_expected == 4096 && a.empty_verify == false
+    a.take(.TrashEmptied { code: 0 })
+    assert a.empty_verify && a.note != ""
+    a.finish_empty_verify(45_000)
+    assert !a.empty_verify && a.note.contains(size_text(5000))
+    let b = with_item(.Node)
+    b.trash_items = 1
+    b.trash_bytes = 100
+    b.trash_known = true
+    b.space = Space { total: 1000, free: 500 }
+    b.act(.AskEmptyTrash)
+    b.act(.ConfirmEmptyTrash)
+    b.take(.TrashEmptied { code: 0 })
+    b.finish_empty_verify(500)
+    assert !b.empty_verify && b.note.contains("没有增加")
+}
+
+test "cancelling a duplicate scan marks the report and resets on rescan" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veincancel")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.text.replace(dir.path(), "\\", "/")
+        std.sys.Fs.write("${root}/a.bin", std.bytes.of_str("same"))?
+        std.sys.Fs.write("${root}/b.bin", std.bytes.of_str("same"))?
+        let ctl = DupCtl.new()
+        ctl.cancel()
+        let report = find_duplicates_ctl(root, ctl)
+        assert report.cancelled && report.groups.is_empty()
+    }
+    let a = with_item(.Node)
+    a.act(.Duplicates(true))
+    assert a.dups_state.phase == .Scanning
+    a.act(.CancelScan)
+    assert a.dup_cancel_pending && a.note != ""
+    a.take(.DupsReady { token: a.dup_token, report: DupReport { cancelled: true } })
+    assert a.dups_state.phase == .Ready && a.dups_state.cancelled && !a.dup_cancel_pending && a.note != ""
+    a.act(.ScanDups)
+    assert a.dups_state.phase == .Scanning && !a.dups_state.cancelled && !a.dup_cancel_pending && a.note == ""
+}

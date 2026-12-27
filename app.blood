@@ -117,6 +117,10 @@ pub struct App {
     trash_known: bool = false
     /// The next press of Empty Trash permanently empties it.
     empty_armed: bool = false
+    /// Free bytes and recycle-bin size captured before emptying, to measure what emptying freed.
+    empty_free_before: u64 = 0
+    empty_expected: u64 = 0
+    empty_verify: bool = false
     /// The language or the folder changed; write settings at the end of the turn.
     save_requested: bool = false
     /// Self-update check, download, and installer hand-off.
@@ -126,6 +130,8 @@ pub struct App {
     dups_state: DupState = DupState {}
     /// Token of the newest duplicate scan; stale worker replies are dropped.
     dup_token: u64 = 0
+    /// The user asked to stop the duplicate scan; the worker stops at its next check.
+    dup_cancel_pending: bool = false
     /// Duplicate cleanup moved files; refresh the disk when leaving the duplicates view.
     dup_disk_stale: bool = false
 }
@@ -375,10 +381,12 @@ pub fn App.take(mut a: App, move done: Done) {
             a.busy = false
             a.trash_dirty = true
             a.empty_armed = false
-            a.note = if code == 0 {
-                tr(a, "回收站已清空，空间已释放。", "Recycle Bin emptied. The space is free.")
+            if code == 0 {
+                a.empty_verify = a.space.total != 0
+                a.note = tr(a, "回收站已清空，正在确认释放的空间…", "Recycle Bin emptied. Checking the freed space…")
             } else {
-                tr(a, "无法清空回收站（错误 $code）。", "Could not empty the Recycle Bin (error $code).")
+                a.empty_verify = false
+                a.note = tr(a, "无法清空回收站（错误 $code）。", "Could not empty the Recycle Bin (error $code).")
             }
         }
         .Elevated { code } => {
@@ -440,9 +448,29 @@ pub fn recycle_words(a: App, problem: str) -> str {
     problem.clone()
 }
 
+/// Compares the volume's free bytes before and after emptying the Recycle Bin and reports the
+/// measured result, instead of assuming the bin's former size became free.
+pub fn App.finish_empty_verify(mut a: App, free: u64) {
+    if !a.empty_verify { return }
+    a.empty_verify = false
+    let before = a.empty_free_before
+    let expected = a.empty_expected
+    if free > before {
+        let freed = free - before
+        let actual = size_text(freed)
+        let held = size_text(expected)
+        a.note = tr(a, "回收站已清空：实际释放 $actual（此前回收站占用 $held，可能有其他程序写入磁盘）。", "Recycle Bin emptied: $actual freed (it held $held; other programs may have written to the disk).")
+    } else {
+        a.note = tr(a, "回收站已清空，但可用空间没有增加（可能有程序正在使用这些文件，或磁盘被其他写入占用）。", "Recycle Bin emptied, but free space did not increase (files may still be in use or another program wrote to the disk).")
+    }
+}
+
 /// Starts a fresh duplicate scan of the current root; an older reply is ignored by token.
 pub fn App.begin_dups_scan(mut a: App) {
     if a.reading || a.dups_state.phase == .Scanning { return }
+    a.dup_cancel_pending = false
+    a.note = ""
+    a.needs_admin = false
     a.dups_state = DupState { phase: .Scanning }
     a.dup_token += 1
     a.jobs.push(.Dups { root: a.disk.root.clone(), token: a.dup_token })
@@ -464,9 +492,19 @@ fn App.dups_ready(mut a: App, move report: DupReport) {
     let files = report.files
     let candidates = report.candidates
     let elapsed_ms = report.elapsed_ms
-    a.dups_state = DupState { phase: .Ready, groups: move groups, files, candidates, elapsed_ms }
+    let cancelled = report.cancelled
+    a.dups_state = DupState { phase: .Ready, groups: move groups, files, candidates, elapsed_ms, cancelled }
     a.dups_state.waste = a.dups_state.total_waste()
-    a.note = ""
+    a.dup_cancel_pending = false
+    if cancelled {
+        if a.dups_state.groups.is_empty() {
+            a.note = tr(a, "已取消查找，未完成内容比对。", "Duplicate scan cancelled before comparing contents.")
+        } else {
+            a.note = tr(a, "已取消查找，显示已找到的部分。", "Duplicate scan cancelled. Showing what was found.")
+        }
+    } else {
+        a.note = ""
+    }
     a.needs_admin = false
 }
 
@@ -762,6 +800,12 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.needs_admin = false
         }
         .CancelScan => {
+            if a.dups && a.dups_state.phase == .Scanning {
+                if a.dup_cancel_pending { return }
+                a.dup_cancel_pending = true
+                a.note = tr(a, "正在取消查找…", "Cancelling duplicate scan…")
+                return
+            }
             if !a.reading || a.cancel_pending { return }
             a.cancel_pending = true
             a.note = tr(a, "正在取消扫描…", "Cancelling scan…")
@@ -775,6 +819,9 @@ pub fn App.act(mut a: App, msg: Msg) {
         .ConfirmEmptyTrash => {
             if a.busy || a.reading || !a.empty_armed || !a.trash_known || a.trash_items == 0 { return }
             a.empty_armed = false
+            a.empty_free_before = a.space.free
+            a.empty_expected = a.trash_bytes
+            a.empty_verify = false
             a.busy = true
             a.note = tr(a, "正在清空回收站…", "Emptying the Recycle Bin…")
             a.jobs.push(.EmptyTrash)

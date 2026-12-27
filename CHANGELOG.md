@@ -2,6 +2,18 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.2] - 2026-12-27
+
+### Added
+
+- **取消重复扫描**：重复文件扫描面板新增取消按钮，取消后保留已找到的分组并标明扫描被取消；命令行与界面测试新增取消与预筛覆盖，测试总数 65 → 68
+- **清空回收站后校验**：清空后比较卷的可用空间，报告实际释放字节、此前回收站占用，以及空间未增加时的提示（不假定回收站大小一定转化为可用空间）
+
+### Changed
+
+- **重复文件预筛**：对 >128 KiB 的同大小候选先计算首尾 64 KiB 的 SHA-256，只有相同前缀的候选才完整哈希，减少 I/O
+- **扫描首批输出**：扫描器在首次批次达到 4 条目或 64 文件后立即发送，让窗口更早显示结果
+
 ## [0.2.1] - 2026-12-27
 
 ### Added
@@ -160,7 +172,8 @@
 - **界面**：中英双语、3D 材质 HLSL 管线、离屏渲染与计时参数
 - **质量**：`blood check` 0 错误、41 项测试通过
 
-[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/TryWorld2026/vein/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/TryWorld2026/vein/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/TryWorld2026/vein/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/TryWorld2026/vein/compare/v0.1.11...v0.2.0
 [0.1.11]: https://github.com/TryWorld2026/vein/compare/v0.1.10...v0.1.11

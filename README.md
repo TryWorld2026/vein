@@ -24,10 +24,10 @@ Windows 10/11 x64 installers and executables are published on [Releases](https:/
 Every release includes `SHA256SUMS.txt` for verifying SHA-256 checksums:
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.1.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.2.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-Current v0.2.1 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
+Current v0.2.2 builds are unsigned (the SignPath Foundation application was not approved). On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
 
 ## Code signing and verification
 
@@ -49,13 +49,13 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 - **Drive switching**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. One root is processed at a time.
 - **Folder picker and drag-and-drop**: `Choose folder…` opens the native Windows folder picker, or drop a folder onto the window to scan it directly. Files and special locations are rejected with a clear message.
 - **Browse mode**: the `Browse` tab shows the folder structure and files ≥ 1 MB of the current disk (search and filter results update after a 0.12 s typing pause; the treemap layout is recomputed during a live scan when the view has grown 2% or after 0.6 s instead of every frame). Click a folder on the map to enter it directly, or click a file to open its card (`Open`, `Copy Path`, `Move to Trash`). `Ctrl+click` a folder to select it and move it directly to Trash; after entering a folder, the top of the right panel can also remove the current folder (breadcrumbs navigate up and down as well). The right side shows a live space-by-type breakdown (Video / Images / Audio / Archives / Documents / Code / Programs / Disk images / Other) and the global top 200 largest files (≥ 1 MB). Folders with recorded identity and files ≥ 1 MB can be removed; files smaller than 1 MB only count toward totals and are not individually removable.
-- **Duplicate files**: the `Dupes` tab scans every file of the current root, groups same-size files, hashes them with SHA-256 and lists equal-content groups largest reclaimable space first. Open a group to pick the copy to keep (protected folders and `.git` metadata are refused; hard links move together), then confirm moving the other copies to the Recycle Bin; the disk map refreshes when leaving the view. Zero-byte files and hard-link duplicates are handled, and files edited after the scan are rejected by the identity/time check.
+- **Duplicate files**: the `Dupes` tab scans every file of the current root, groups same-size files, pre-filters large candidates with head/tail SHA-256 and fully hashes only lookalikes, and lists equal-content groups largest reclaimable space first. A running scan can be cancelled and keeps the groups already found; open a group to pick the copy to keep (protected folders and `.git` metadata are refused; hard links move together), then confirm moving the other copies to the Recycle Bin; the disk map refreshes when leaving the view. Zero-byte files and hard-link duplicates are handled, and files edited after the scan are rejected by the identity/time check.
 - **Four views**: `Browse` (general disk viewer) / `Cleanup` (15 reclaimable categories, filters, batch cleanup) / `Dupes` (duplicate file detection and cleanup) / `Trees` (Git worktree check)
 - **Liquid materials**: `vessel_fs` (vessel surface + waves + glass shoulder), `halo_fs` (halo), and `flow_fs` (3D fluid) are three HLSL shaders compiled at runtime by the system `d3dcompiler_47.dll` and registered with the UI material pipeline
 - **3D cutaway view**: open with the `3D` button, drag to rotate, click to trace a file or folder, and use `Flat` to return to the treemap
 - **15 reclaimable categories**: `node_modules`, Rust builds, Web builds, Python environments, Go caches, Java builds, Flutter builds, CMake builds, Terraform, Package downloads, Xcode, AI models, App caches, Trash, and Git worktrees; filter by minimum size, untouched age, and path search
 - **Cleanup**: any folder or file ≥ 1 MB in Browse, or a single folder or batch selection in Cleanup → two-step confirmation (batch selections are reviewed first) → `IFileOperation` move to the Windows Recycle Bin (undoable, never a direct permanent delete, supports long paths). `Trees` (worktrees) and the `Trash` category are never removed directly. Administrator-protected folders show an explicit permission error and offer `Reopen as administrator` to retry.
-- **Recycle Bin strip**: the right panel shows the Recycle Bin's current item count and logical size, with `Open Recycle Bin` and a two-step `Empty Recycle Bin` confirmation (permanent deletion). Totals refresh after moves, emptying, or opening the app.
+- **Recycle Bin strip**: the right panel shows the Recycle Bin's current item count and logical size, with `Open Recycle Bin` and a two-step `Empty Recycle Bin` confirmation (permanent deletion). Totals refresh after moves, emptying, or opening the app; after emptying, Vein compares free space before and after and reports what actually changed.
 - **Remembered settings**: language, last scanned folder (when it still exists), and window size are saved to `%LOCALAPPDATA%\\Vein\\settings.txt`; an explicit command-line root overrides the remembered folder.
 - **Card actions**: `Open`, `Copy Path`, `Reveal`, `Open containing folder` (File Explorer), `Protect`/`Unprotect` for folders, and `Move to Trash`
 - **Git worktree checks**: reads local Git state, or queries GitHub PR merge status through `gh`; read-only checks with keep/remove recommendations
@@ -94,13 +94,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.1 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.2 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
 ```
 
 To stamp PE version information separately when building and running `vein.exe`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.1
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.2
 ```
 
 Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version information, generate `SHA256SUMS.txt`, and create a GitHub Release.
@@ -181,7 +181,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```sh
 blood check                    # 0 errors
 blood lint *.blood             # 0 warnings
-blood test vein_tests.blood    # 65 tests
+blood test vein_tests.blood    # 68 tests
 blood build -o vein.exe
 ```
 
@@ -214,7 +214,7 @@ vein/
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
 ├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
-├── vein_tests.blood    65 tests
+├── vein_tests.blood    68 tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
 ├── workspace.blood     workspace members
 ├── docs/               windows-feasibility.md, upstream.md, screenshots/
@@ -246,9 +246,9 @@ vein/
 - The drive list, folder picker, drop target, Recycle Bin strip, and folder actions depend on the Windows Shell; failures to open or empty the Recycle Bin, pick a folder, or reveal items are shown in the UI.
 - Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
 - Update checks require access to GitHub Releases; offline or failed checks are shown as Retry in the header (and stay silent on startup) without blocking scanning or cleanup.
-- UI and state tests currently consist of 65 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- UI and state tests currently consist of 68 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
 - General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no content search yet; the folder context menu entry is added by the installer's optional task or by `vein --context-menu install` (removed with `remove`).
-- Duplicate detection hashes every same-size candidate fully (no partial prefix pass or hash cache), groups list one physical copy per hard-link set, and a running duplicate scan is not cancellable from the UI; a failed or protected copy stays in its group for retry instead of being dropped.
+- Duplicate detection pre-filters same-size candidates with a 64 KiB head+tail SHA-256 and fully hashes only the remaining lookalikes over 128 KiB (no full-file hash cache); each group shows one physical copy per hard-link set; a running duplicate scan can be cancelled and keeps groups already found; failed or protected copies stay in the group for retry instead of being dropped.
 - Non-interactive `--scan --json` is a compact summary (root, file and folder counts, denied count, bytes, reclaimable bytes, and cleanup items); `--duplicates --json` lists groups with every copy path. Neither opens the window.
 - Windows builds only; Linux and other platforms are not maintained.
 
