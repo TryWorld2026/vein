@@ -44,7 +44,7 @@ Vein releases currently have no Authenticode code signing. The SignPath Foundati
 
 ## Features
 
-- **Live scan and treemap**: on NTFS volumes when running as administrator, reads the `$MFT` directly (resident/nonresident `$DATA`, extension attributes, metadata records skipped) and falls back to the Win32 scanner otherwise; the fallback uses batch directory reads via `GetFileInformationByHandleEx`, 16 scanner workers with a 1 MB direct `CreateFileW` path for large files, and long-path (`\\?\`) extended-length directory handles. The treemap grows while the scan is running; progress shows files, folders, logical bytes, and elapsed time, and `Cancel scan` stops reading while keeping what was found
+- **Live scan and treemap**: on NTFS drive roots when running as administrator, reads the `$MFT` directly (resident/nonresident `$DATA`, extension attributes, metadata records skipped) and falls back to the Win32 scanner otherwise; the fallback uses batch directory reads via `GetFileInformationByHandleEx`, 16 scanner workers with a 1 MB direct `CreateFileW` path for large files, and long-path (`\\?\`) extended-length directory handles. The treemap grows while the scan is running; progress shows files, folders, logical bytes, and elapsed time, and `Cancel scan` stops reading while keeping what was found
 - **Protected folders**: Protect any folder card with its `Protect` button to add a path rule (settings file `protect=` entries); protected folders and everything below them cannot be moved to the Recycle Bin, persist across rescans, and can be unprotected from the card.
 - **Drive switching and overview**: the top bar lists local fixed, removable, and RAM drives (`C:` `D:` `E:` … from `GetLogicalDriveStringsW`, filtered with `DRIVE_FIXED`, `DRIVE_REMOVABLE`, and `DRIVE_RAMDISK`); one click switches the scan root and starts a rescan. Browse also shows a drives overview with each fixed drive's free/total space (refreshed periodically and after cleanup) and selects a drive on click. One root is processed at a time.
 - **Folder picker and drag-and-drop**: `Choose folder…` opens the native Windows folder picker, or drop a folder onto the window to scan it directly. Files and special locations are rejected with a clear message.
@@ -181,7 +181,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```sh
 blood check                    # 0 errors
 blood lint *.blood             # 0 warnings
-blood test vein_tests.blood    # 68 tests
+blood test vein_tests.blood    # 69 tests
 blood build -o vein.exe
 ```
 
@@ -214,7 +214,7 @@ vein/
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
 ├── installer/          Inno Setup script, brand assets, version-stamping script, and build.ps1
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
-├── vein_tests.blood    68 tests
+├── vein_tests.blood    69 tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
 ├── workspace.blood     workspace members
 ├── docs/               windows-feasibility.md, upstream.md, screenshots/
@@ -246,8 +246,8 @@ vein/
 - The drive list, folder picker, drop target, Recycle Bin strip, and folder actions depend on the Windows Shell; failures to open or empty the Recycle Bin, pick a folder, or reveal items are shown in the UI.
 - Upstream Leech continues to change; there is no automated sync CI. Sync manually following `docs/upstream.md`.
 - Update checks require access to GitHub Releases; offline or failed checks are shown as Retry in the header (and stay silent on startup) without blocking scanning or cleanup.
-- UI and state tests currently consist of 68 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
-- General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; no NTFS MFT acceleration yet (full scans of large disks are still slow); no content search yet; the folder context menu entry is added by the installer's optional task or by `vein --context-menu install` (removed with `remove`).
+- UI and state tests currently consist of 69 tests in `vein_tests.blood`; vendored `pkg/ui` tests are not part of the default run.
+- General disk viewing phase A: one root at a time (switch drives with the drive buttons; no "All disks" summary or cross-disk migration yet); largest-file list floor is 1 MB and cap is 200 entries; space types are grouped by extension; NTFS MFT acceleration applies to whole-drive roots under administrator (subfolder scans use the Win32 walker); no content search yet; the folder context menu entry is added by the installer's optional task or by `vein --context-menu install` (removed with `remove`).
 - Duplicate detection pre-filters same-size candidates with a 64 KiB head+tail SHA-256 and fully hashes only the remaining lookalikes over 128 KiB (no full-file hash cache); each group shows one physical copy per hard-link set; a running duplicate scan can be cancelled and keeps groups already found; failed or protected copies stay in the group for retry instead of being dropped.
 - Non-interactive `--scan --json` is a compact summary (root, file and folder counts, denied count, bytes, reclaimable bytes, and cleanup items); `--duplicates --json` lists groups with every copy path. Neither opens the window.
 - Windows builds only; Linux and other platforms are not maintained.
