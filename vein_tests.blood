@@ -1471,6 +1471,27 @@ test "emptying the Recycle Bin reports the measured free space" {
     assert !b.empty_verify && b.note.contains("没有增加")
 }
 
+test "mft skip ignores cached recall flags but skips reparse and offline entries" {
+    assert !mft_skip(0x40030)
+    assert !mft_skip(0x10)
+    assert mft_skip(0x410)
+    assert mft_skip(0x1010)
+    assert !mft_skip(0x40000)
+    assert mft_skip(0x1040)
+    assert !mft_skip(0x20)
+}
+
+test "mft parent chain check rejects ancestors and stops at root" {
+    let q: Vec<MftDir> = Vec.new()
+    q.push(MftDir { mft_idx: 5, node: 0, qp: 0, path: "C:/", identity: FolderId {} })
+    q.push(MftDir { mft_idx: 100, node: 1, qp: 0, path: "C:/a", identity: FolderId {} })
+    q.push(MftDir { mft_idx: 200, node: 2, qp: 1, path: "C:/a/b", identity: FolderId {} })
+    assert mft_ancestor_hit(q, 2, 200)
+    assert mft_ancestor_hit(q, 2, 100)
+    assert mft_ancestor_hit(q, 2, 5)
+    assert !mft_ancestor_hit(q, 2, 999)
+}
+
 test "cancelling a duplicate scan marks the report and resets on rescan" {
     provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
         let dir = std.r#test.TempDir.with_prefix("veincancel")?

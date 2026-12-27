@@ -71,6 +71,29 @@ static int push_ent(Parse *p, uint32_t base, uint64_t parent_ref, const uint8_t 
     return 1;
 }
 
+// Raw volume reads see USN sequence numbers in the last 2 bytes of every sector of an MFT record;
+// restore the real bytes from the update sequence array before parsing attributes.
+static int apply_fixups(uint8_t *rec, uint32_t rec_size) {
+    if (rec_size < 48 || memcmp(rec, "FILE", 4) != 0) return 0;
+    uint16_t usa_off = rd16(rec + 4);
+    uint16_t usa_count = rd16(rec + 6);
+    if (usa_count < 2 || usa_off < 48 || (uint32_t)usa_off + (uint32_t)usa_count * 2u > rec_size) return 0;
+    uint32_t sectors = (uint32_t)usa_count - 1u;
+    if (sectors == 0 || rec_size % sectors != 0) return 0;
+    uint32_t stride = rec_size / sectors;
+    if (stride < 512) return 0;
+    uint16_t usn = rd16(rec + usa_off);
+    for (uint16_t i = 1; i < usa_count; i++) {
+        uint32_t end = (uint32_t)i * stride;
+        if (end > rec_size) return 0;
+        uint8_t *tail = rec + end - 2;
+        if (rd16(tail) != usn) return 0;
+        uint16_t val = rd16(rec + usa_off + i * 2);
+        tail[0] = (uint8_t)(val & 0xff);
+        tail[1] = (uint8_t)(val >> 8);
+    }
+    return 1;
+}
 static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t rec_size) {
     if (rec_size < 64 || memcmp(rec, "FILE", 4) != 0) return;
     uint16_t flags = rd16(rec + 0x16);
@@ -102,7 +125,7 @@ static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t re
             uint16_t voff = rd16(a + 20);
             if (vlen >= 40 && (uint32_t)voff + 40 <= len) {
                 const uint8_t *v = a + voff;
-                uint64_t ft = rd64(v + 16);
+                uint64_t ft = rd64(v + 8);
                 uint32_t at = rd32(v + 32);
                 if (p->info[base].ftime == 0) p->info[base].ftime = ft;
                 if (p->info[base].attrs == 0) p->info[base].attrs = at;
@@ -113,10 +136,10 @@ static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t re
             if (vlen >= 66 && (uint32_t)voff + vlen <= len) {
                 const uint8_t *v = a + voff;
                 uint8_t ns = v[65];
-                uint16_t units = rd16(v + 64);
+                uint16_t units = v[64];
                 if (units > 0 && 66u + (uint32_t)units * 2u <= vlen && ns != 2) {
                     uint64_t parent = rd64(v);
-                    uint64_t ft = rd64(v + 24);
+                    uint64_t ft = rd64(v + 16);
                     uint64_t fsz = rd64(v + 48);
                     uint32_t fat = rd32(v + 56);
                     if (p->info[base].ftime == 0 && ft) p->info[base].ftime = ft;
@@ -280,7 +303,7 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
     if (!ReadFile(vh, rec0, bpr, &r0, NULL) || r0 != bpr) { free(rec0); rc = 18; goto done; }
     Extent ext[MAX_EXTENTS];
     int next = 0;
-    if (!parse_runlist(rec0, bpr, bpc, ext, &next)) { free(rec0); rc = 19; goto done; }
+    if (!apply_fixups(rec0, bpr) || !parse_runlist(rec0, bpr, bpc, ext, &next)) { free(rec0); rc = 19; goto done; }
     free(rec0);
 
     // Scan the MFT extents once, merging base and extension record attributes.
@@ -304,7 +327,9 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
             DWORD want = take * bpr, have = 0;
             if (!ReadFile(vh, chunk, want, &have, NULL) || have != want) { rc = 22; goto done; }
             for (uint32_t r = 0; r < take; r++) {
-                parse_record(&ps, (uint32_t)(first + done + r), chunk + (size_t)r * bpr, bpr);
+                uint8_t *rec = chunk + (size_t)r * bpr;
+                if (!apply_fixups(rec, bpr)) continue;
+                parse_record(&ps, (uint32_t)(first + done + r), rec, bpr);
                 if (ps.bad) { rc = 16; goto done; }
             }
             done += take;
@@ -350,6 +375,8 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
         uint64_t size = ri->dir ? 0 : (ri->size ? ri->size : ri->fn_size);
         uint64_t ref = ((uint64_t)ri->seq << 48) | (uint64_t)e->base;
         uint32_t attrs = ri->attrs ? ri->attrs : (ri->dir ? 0x10u : 0x80u);
+        // NTFS attribute flags do not carry the directory bit; take it from FILE record flags.
+        if (ri->dir) attrs |= 0x10u; else attrs &= ~0x10u;
         if (!wr64(out, ref) || !wr64(out, e->parent_ref) || !wr64(out, size) || !wr64(out, ri->ftime) ||
             !wr32(out, attrs) || !wr(out, &e->name_len, 2) || !wr(out, &e->pad, 2) ||
             !wr(out, ps.names + e->name_off, (size_t)e->name_len * 2)) { rc = 24; goto done; }

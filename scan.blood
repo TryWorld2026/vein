@@ -180,7 +180,24 @@ pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc, std.sy
 priv const MFT_MASK: u64 = 281474976710655
 
 @derive(Copy) priv struct MftRec { ref: u64, parent: u64, size: u64, ftime: u64, idx: u64, name_at: u64, units: u64, attrs: u32, dir: bool }
-priv struct MftDir { mft_idx: u64, node: u32, path: str, identity: FolderId }
+priv struct MftDir { mft_idx: u64, node: u32, qp: u64, path: str, identity: FolderId }
+
+/// Cached MFT recall flags (`RECALL_ON_OPEN`) on both files and directories can differ from Win32
+/// live listings. Skip only reparse points (`0x400`) and offline (`0x1000`) entries.
+pub fn mft_skip(attrs: u32) -> bool {
+    (attrs & 0x1400) != 0
+}
+
+/// True if `cand` is the MFT record number of this folder or any of its queue ancestors.
+pub fn mft_ancestor_hit(queue: Vec<MftDir>, qi: u64, cand: u64) -> bool {
+    let p = qi
+    loop {
+        if queue[p].mft_idx == cand { return true }
+        if p == 0 || queue[p].qp == p { break }
+        p = queue[p].qp
+    }
+    false
+}
 
 /// Fast path: read the NTFS Master File Table directly when running as administrator. The C
 /// helper writes a compact record list; this converts it into the same Batch tree as the walker.
@@ -202,7 +219,12 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
     while n < 1024 && units[n] != 0 { n += 1 }
     if n == 0 { return false }
     let temp = std.utf16.utf16_to_utf8_lossy(units[0..n])
-    let data = try { std.sys.Fs.read(temp)? } catch { std.sys.IoError { .. } => return false }
+    let data = try { std.sys.Fs.read(temp)? } catch {
+        std.sys.IoError { .. } => {
+            let _ = try { std.sys.Fs.remove(temp)?; true } catch { std.sys.IoError { .. } => false }
+            return false
+        }
+    }
     let _ = try { std.sys.Fs.remove(temp)?; true } catch { std.sys.IoError { .. } => false }
     let bytes: [u8] = data.view_of()
     if bytes.len < 32 { return false }
@@ -232,13 +254,16 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
     }
     let root_idx = root_id.ino & MFT_MASK
     let queue: Vec<MftDir> = []
-    queue.push(MftDir { mft_idx: root_idx, node: 0, path: root.clone(), identity: root_id })
+    queue.push(MftDir { mft_idx: root_idx, node: 0, qp: 0, path: root.clone(), identity: root_id })
+    let seen_dirs: std.Set<u64> = std.Set.new()
+    seen_dirs.insert(root_idx)
     let head: u64 = 0
     let out_batch = Batch.new()
     let collect = s.all_files.load(.Acquire)
     let name_units: Vec<u16> = Vec.with_capacity<u16>(260u64)
     let ext: Vec<u8> = Vec.with_capacity<u8>(16u64)
     while head < queue.len() {
+        let qi = head
         let mft_idx = queue[head].mft_idx
         let node = queue[head].node
         let base_path = queue[head].path.clone()
@@ -251,8 +276,8 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
         while k < hi {
             let rec = recs[k]
             k += 1
-            if rec.idx < 24 || win_skip(rec.attrs) { me.skipped = true; continue }
             let is_dir = rec.dir
+            if rec.idx < 24 || mft_skip(rec.attrs) { me.skipped = true; continue }
             let bytes_n = rec.size
             let mark0 = wide_mark_of(src, rec.name_at, rec.units, !is_dir)
             let need_path = is_dir || collect || mark0 == GIT || (mark0 == CACHE_TAG && !is_dir)
@@ -268,10 +293,12 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
             if is_dir {
                 if wide_ascii_at(src, rec.name_at, rec.units, "target") && !wide_same_at(src, rec.name_at, rec.units, "target") { aliases = aliases | WIN_CARGO_TARGET }
                 if wide_same_at(src, rec.name_at, rec.units, "$$Recycle.Bin") || wide_same_at(src, rec.name_at, rec.units, "System Volume Information") { continue }
+                // Stale entries or reused MFT record numbers can point a directory back into its own subtree.
+                if !seen_dirs.insert(rec.idx) || mft_ancestor_hit(queue, qi, rec.idx) { me.skipped = true; continue }
                 if mark == GIT && linked_tree(path) { me.marks = me.marks | LINKED }
                 let id = s.next_id.fetch_add(1, .Relaxed)
                 out_batch.add_kid_str(id, name, true, 0, 0, child_id, 8)
-                queue.push(MftDir { mft_idx: rec.idx, node: id, path, identity: child_id })
+                queue.push(MftDir { mft_idx: rec.idx, node: id, qp: qi, path, identity: child_id })
             } else {
                 if mark0 != CARGO && wide_ascii_at(src, rec.name_at, rec.units, "cargo.toml") { aliases = aliases | CARGO }
                 me.files += 1
