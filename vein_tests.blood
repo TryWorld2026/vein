@@ -1149,6 +1149,17 @@ test "overview subfolder MFT toggle updates state and persisted settings" {
     assert !a.sub_mft && !a.settings().sub_mft
 }
 
+test "overview subfolder MFT toggle works while a scan is busy" {
+    let a = project_folders()
+    a.busy = true
+    assert !a.sub_mft
+    a.act(.ToggleSubMft)
+    assert a.sub_mft && a.save_requested && a.settings().sub_mft
+    assert a.note != ""
+    a.act(.ToggleSubMft)
+    assert !a.sub_mft && !a.settings().sub_mft
+}
+
 test "protected folders are refused across a rescan by path boundary" {
     let a = project_folders()
     let parent = a.disk.path(a.disk.parent(4))

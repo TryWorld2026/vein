@@ -16,6 +16,10 @@
 - **每周上游检查 CI**：新增 `.github/workflows/upstream-sync.yml`（每周一 UTC 03:20 及手动触发），对比 `docs/upstream.md` 记录的 Leech 基线与 `cyriltovena/leech@main`，有新提交时创建或更新带 `upstream-sync` 标签的单一 Issue（不自动改代码）。
 - README 去掉写死的测试数量，同步更新 MFT 适用范围、查重缓存与上游检查说明。
 
+### Fixed
+
+- **修复扫描进行中无法切换“子目录 MFT”开关的问题**：`App.act` 在 `a.busy` 时的消息白名单漏掉了 `ToggleSubMft`，导致首次扫描期间鼠标点击与无障碍 UIA InvokePattern 调用都被静默忽略；现已加入白名单（仅影响下一次扫描并立即更新按钮文案与持久化设置），补充忙碌态回归测试并在真实窗口 UIA Invoke 下验证通过。
+
 ## [0.2.5] - 2026-12-27
 
 ### Fixed

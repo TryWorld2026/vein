@@ -855,7 +855,7 @@ pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
     if a.busy {
         match msg {
-            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan | .CheckUpdate | .InstallUpdate | .Overview | .OverviewDrive { .. } => {}
+            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan | .CheckUpdate | .InstallUpdate | .Overview | .OverviewDrive { .. } | .ToggleSubMft => {}
             _ => return,
         }
     }
