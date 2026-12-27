@@ -116,6 +116,18 @@ test "Windows paths name and join nodes" {
     assert d.name(0) == "C:"
 }
 
+test "wide paths use backslashes and the long-path prefix" {
+    let wide: Vec<u16> = []
+    assert fill_wide("C:/a/b", mut wide)
+    assert wide.len() == 7
+    assert wide[0] == 67u16 && wide[1] == 58u16 && wide[2] == 92u16 && wide[4] == 92u16 && wide[6] == 0u16
+    let long = "C:/"
+    for _ in 0..130 { long.push("ab") }
+    let deep: Vec<u16> = []
+    assert fill_wide(long, mut deep)
+    assert deep[0] == 92u16 && deep[1] == 92u16 && deep[2] == 63u16 && deep[3] == 92u16
+}
+
 priv const FILE: u64 = 2_000_000
 
 /// A file that is large enough for a node of its own.
@@ -301,6 +313,67 @@ test "elevation is ignored when no permission failure asked for it" {
     let a = with_item(.Node)
     a.act(.Elevate)
     assert !a.busy && a.jobs.is_empty() && !a.quit
+}
+
+test "speed-up asks for elevation only when not already elevated on Windows" {
+    let a = with_item(.Node)
+    a.disk.root = "C:/"
+    a.is_admin = false
+    a.act(.SpeedUp)
+    if std.os.target_os() == 2 {
+        assert a.busy && a.jobs.len() == 1 && (a.jobs[0] is .Elevate { .. })
+        assert a.note.contains("加速")
+    } else {
+        assert !a.busy && a.jobs.is_empty()
+    }
+    let b = with_item(.Node)
+    b.is_admin = true
+    b.act(.SpeedUp)
+    assert !b.busy && b.jobs.is_empty()
+}
+
+test "overview drive cards route browse, cleanup and duplicates without mixing modes" {
+    let a = App { place: "", disk: Disk.new("C:/", 0), drives: ["C:/"], overview: true }
+    a.act(.OverviewDrive { path: "D:/", mode: 0 })
+    assert !a.overview && a.browse && !a.dups && a.disk.root == "D:/" && a.after_scan == 0
+
+    let c = App { place: "", disk: Disk.new("C:/", 0), drives: ["C:/"], overview: true }
+    c.act(.OverviewDrive { path: "D:/", mode: 1 })
+    assert !c.overview && !c.browse && !c.dups && c.disk.root == "D:/" && c.after_scan == 0
+
+    let d = App { place: "", disk: Disk.new("C:/", 0), drives: ["C:/"], overview: true, dups: false }
+    d.act(.OverviewDrive { path: "D:/", mode: 2 })
+    assert !d.overview && d.dups && !d.browse && d.disk.root == "D:/"
+    assert d.after_scan == 2 && (d.reading || d.jobs.len() > 0)
+    d.act(.Overview)
+    assert d.overview && d.drive_spaces_dirty
+}
+
+test "completed whole-drive scans populate overview cards and report MFT mode" {
+    let a = with_item(.Node)
+    a.drives = ["C:/"]
+    a.disk.root = "C:/"
+    a.whole = true
+    a.scan_mft = true
+    a.after_scan = 0
+    a.reading = true
+    a.grew(false)
+    assert !a.reading && a.drive_stats.len() == 1
+    if drive_stat_for(a, "C:/") is .Some(st) {
+        assert st.bytes == 5_000_000 && st.files == a.disk.files && st.mft
+    } else {
+        assert false
+    }
+    assert drive_stat_for(a, "D:/") is .None
+    a.overview = true
+    a.drives.push("D:/")
+    a.drive_spaces.push(Space { total: 1000, free: 250 })
+    a.drive_spaces.push(Space {})
+    a.resize(1000.0, 700.0)
+    let w = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert a.drive_stats.len() == 1
 }
 
 test "a drained vessel runs out before the map closes the gap" {

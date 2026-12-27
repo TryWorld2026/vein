@@ -63,6 +63,20 @@ static BOOL CALLBACK vein_find_window(HWND hwnd, LPARAM lp) {
     return TRUE;
 }
 
+/// True when the current process token is elevated, so $MFT can be read directly.
+int blood_vein_is_elevated(void) {
+    HANDLE token = NULL;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    TOKEN_ELEVATION elev;
+    DWORD size = 0;
+    int out = 0;
+    if (GetTokenInformation(token, TokenElevation, &elev, (DWORD)sizeof(elev), &size)) {
+        out = elev.TokenIsElevated ? 1 : 0;
+    }
+    CloseHandle(token);
+    return out;
+}
+
 /// The app's top-level window, or NULL before it exists.
 HWND blood_vein_main_window(void) {
     HWND hwnd = NULL;

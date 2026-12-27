@@ -246,6 +246,10 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
     memset(&ps, 0, sizeof(ps));
     uint8_t *chunk = NULL;
     FILE *out = NULL;
+    uint32_t *counts = NULL;
+    uint32_t *picked = NULL;
+    uint32_t *order = NULL;
+    uint64_t total = 0;
     wchar_t tmpdir[MAX_PATH];
     wchar_t tmpl[MAX_PATH];
     tmpl[0] = 0;
@@ -307,16 +311,41 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
         }
     }
 
-    out = _wfopen(tmpl, L"wb");
-    if (!out) { rc = 23; goto done; }
-    static char fbuf[1 << 20];
-    setvbuf(out, fbuf, _IOFBF, sizeof(fbuf));
-    if (!wr32(out, 0x3146544Du) || !wr32(out, 1u) || !wr64(out, root_ref) || !wr64(out, 0) || !wr64(out, 0)) { rc = 24; goto done; }
-    uint64_t count = 0;
+    // Counting-sort under-root entries by parent MFT index so the Blood side can binary-search
+    // each directory's children without an O(n log n) comparison sort.
+    counts = (uint32_t *)calloc((size_t)nrec + 1, sizeof(uint32_t));
+    picked = (uint32_t *)malloc((ps.nents ? ps.nents : 1) * sizeof(uint32_t));
+    if (!counts || !picked) { rc = 16; goto done; }
     for (size_t i = 0; i < ps.nents; i++) {
         NameEnt *e = &ps.ents[i];
         if (e->base >= nrec || !ps.info[e->base].has) continue;
         if (!under_root(&ps, e, root_idx)) continue;
+        uint64_t p = e->parent_ref & MFT_MASK;
+        uint32_t bucket = p > nrec ? nrec : (uint32_t)p;
+        counts[bucket]++;
+        picked[total++] = (uint32_t)i;
+    }
+    order = (uint32_t *)malloc((total ? (size_t)total : 1) * sizeof(uint32_t));
+    if (!order) { rc = 16; goto done; }
+    uint64_t pos = 0;
+    for (uint32_t b = 0; b <= nrec; b++) {
+        uint32_t c = counts[b];
+        counts[b] = (uint32_t)pos;
+        pos += c;
+    }
+    for (uint64_t j = 0; j < total; j++) {
+        NameEnt *e = &ps.ents[picked[j]];
+        uint64_t p = e->parent_ref & MFT_MASK;
+        uint32_t bucket = p > nrec ? nrec : (uint32_t)p;
+        order[counts[bucket]++] = picked[j];
+    }
+    out = _wfopen(tmpl, L"wb");
+    if (!out) { rc = 23; goto done; }
+    static char fbuf[1 << 20];
+    setvbuf(out, fbuf, _IOFBF, sizeof(fbuf));
+    if (!wr32(out, 0x3146544Du) || !wr32(out, 1u) || !wr64(out, root_ref) || !wr64(out, total) || !wr64(out, 0)) { rc = 24; goto done; }
+    for (uint64_t j = 0; j < total; j++) {
+        NameEnt *e = &ps.ents[order[j]];
         RecInfo *ri = &ps.info[e->base];
         uint64_t size = ri->dir ? 0 : (ri->size ? ri->size : ri->fn_size);
         uint64_t ref = ((uint64_t)ri->seq << 48) | (uint64_t)e->base;
@@ -324,10 +353,8 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
         if (!wr64(out, ref) || !wr64(out, e->parent_ref) || !wr64(out, size) || !wr64(out, ri->ftime) ||
             !wr32(out, attrs) || !wr(out, &e->name_len, 2) || !wr(out, &e->pad, 2) ||
             !wr(out, ps.names + e->name_off, (size_t)e->name_len * 2)) { rc = 24; goto done; }
-        count++;
     }
     if (!wr64(out, 0) || !wr64(out, 0) || !wr64(out, 0)) { rc = 24; goto done; }
-    if (_fseeki64(out, 16, SEEK_SET) != 0 || !wr64(out, count)) { rc = 24; goto done; }
     if (fflush(out) != 0) { rc = 24; goto done; }
     size_t tl = wcslen(tmpl);
     if (tl + 1 > cap) { rc = 25; goto done; }
@@ -338,6 +365,9 @@ done:
     if (out) fclose(out);
     if (rc != 0 && tmpl[0]) DeleteFileW(tmpl);
     free(chunk);
+    free(counts);
+    free(picked);
+    free(order);
     free(ps.info);
     free(ps.ents);
     free(ps.names);

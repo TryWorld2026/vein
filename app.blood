@@ -24,10 +24,21 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Folded(bool), Locate, Protect,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
     Duplicates(bool), DupsHere, ScanDups, ScanDupsAll, OpenDup(u64), KeepDup(u64), BackDup, MoveDups,
-    PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate }
+    PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate,
+    Overview, OverviewDrive { path: str, mode: u8 }, SpeedUp }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
+
+/// Last completed whole-drive scan totals shown on the overview cards.
+pub struct DriveStat {
+    root: str
+    bytes: u64 = 0
+    bloat: u64 = 0
+    files: u64 = 0
+    took: f32 = 0.0
+    mft: bool = false
+}
 
 /// Indexed by Kind so that a row keeps its liquid when the size order changes.
 @derive(Copy) struct Bar {
@@ -138,6 +149,18 @@ pub struct App {
     dup_scope: str = ""
     /// Duplicate cleanup moved files; refresh the disk when leaving the duplicates view.
     dup_disk_stale: bool = false
+    /// All-drives landing page is open instead of one root's map and side panel.
+    overview: bool = false
+    /// The active or last scan used the NTFS MFT fast path.
+    scan_mft: bool = false
+    /// Action to start once a scan finishes: 0 none, 2 duplicate scan of the root.
+    after_scan: u8 = 0
+    /// Last completed whole-drive scan per fixed drive.
+    drive_stats: Vec<DriveStat> = []
+    /// Re-read fixed drive capacities on the next turn.
+    drive_spaces_dirty: bool = true
+    /// Process token is elevated; MFT scans work without UAC.
+    is_admin: bool = false
 }
 
 /// The choices that survive a restart.
@@ -327,6 +350,53 @@ pub fn App.grew(mut a: App, reading: bool) {
     if a.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
     a.lay_out(true)
     a.rebuild_big_files()
+    a.drive_spaces_dirty = true
+    a.record_drive_stat()
+    let after = a.after_scan
+    a.after_scan = 0
+    if after == 2 && !a.dups {
+        a.browse = false
+        a.dups = true
+        a.filters = Filters {}
+        a.filters.trees = false
+        a.matches_only = false
+        a.focus = 0
+        a.past.clear()
+        a.cells.clear()
+        a.dup_scope = ""
+        a.note = tr(a, "磁盘读取完成，开始查找重复文件…", "Disk scan finished. Finding duplicate files…")
+        a.begin_dups_scan()
+    }
+}
+
+/// Remembers a completed whole-drive scan so the overview cards show its totals.
+fn App.record_drive_stat(mut a: App) {
+    for i in 0..a.drives.len() {
+        let dr = a.drives[i].clone()
+        if a.disk.root != dr && !(a.whole && a.disk.root.starts_with(dr)) { continue }
+        let bytes = a.disk.bytes(0)
+        let bloat = a.disk.bloat(0)
+        let files = a.disk.files
+        let took = a.took
+        let mft = a.scan_mft
+        let found = for st in mut a.drive_stats {
+            if st.root == dr {
+                st.bytes = bytes; st.bloat = bloat; st.files = files; st.took = took; st.mft = mft
+                break true
+            }
+        } else { false }
+        if !found { a.drive_stats.push(DriveStat { root: dr, bytes, bloat, files, took, mft }) }
+    }
+}
+
+/// The last completed whole-drive scan recorded for `root`, if any.
+pub fn drive_stat_for(a: App, root: str) -> Option<DriveStat> {
+    for st in a.drive_stats {
+        if st.root == root {
+            return .Some(DriveStat { root: st.root.clone(), bytes: st.bytes, bloat: st.bloat, files: st.files, took: st.took, mft: st.mft })
+        }
+    }
+    .None
 }
 
 /// Rebuilds the overall largest files list from the scan; the scan is finished, so it never grows.
@@ -783,7 +853,7 @@ pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
     if a.busy {
         match msg {
-            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan | .CheckUpdate | .InstallUpdate => {}
+            .Lang | .ThreeD(_) | .Pause | .Replay | .Detail | .Large | .Trace(_) | .Hover { .. } | .Leave | .Drive(_) | .Rescan | .CheckTree(_) | .Drain | .DrainFocus | .MoveBulk | .CancelScan | .CheckUpdate | .InstallUpdate | .Overview | .OverviewDrive { .. } => {}
             _ => return,
         }
     }
@@ -1171,6 +1241,53 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.note = tr(a, "正在请求管理员权限…", "Requesting administrator permission…")
             a.jobs.push(.Elevate { root: a.disk.root.clone() })
         }
+        .SpeedUp => {
+            if a.is_admin || std.os.target_os() != 2 || (a.busy && !a.reading) { return }
+            a.busy = true
+            a.armed = false
+            a.note = tr(a, "正在请求管理员权限以加速扫描…", "Requesting administrator permission for faster scans…")
+            a.jobs.push(.Elevate { root: a.disk.root.clone() })
+        }
+        .Overview => {
+            a.overview = true
+            a.armed = false
+            a.folded = false
+            a.drive_spaces_dirty = true
+        }
+        .OverviewDrive { path, mode } => {
+            if path == "" || (a.busy && !a.reading) { return }
+            a.overview = false
+            a.armed = false
+            a.folded = false
+            if mode == 0 {
+                a.after_scan = 0
+                a.open_root(path)
+                a.browse = true
+                a.dups = false
+            } else if mode == 1 {
+                a.open_root(path)
+                a.browse = false
+                a.filters = Filters {}
+                a.filters.trees = false
+                a.matches_only = false
+                a.after_scan = 0
+            } else {
+                a.open_root(path)
+                a.after_scan = 2
+                a.browse = false
+                a.dups = true
+                a.filters = Filters {}
+                a.filters.trees = false
+                a.matches_only = false
+                a.dup_scope = a.disk.root.clone()
+                if !a.reading && !a.busy {
+                    a.after_scan = 0
+                    a.begin_dups_scan()
+                } else {
+                    a.note = tr(a, "正在读取磁盘，完成后自动查找重复文件…", "Scanning disk first, then finding duplicate files…")
+                }
+            }
+        }
         .CopyPath => {
             if std.os.target_os() != 1 && std.os.target_os() != 2 { return }
             let node = a.picked ?? a.focus
@@ -1223,6 +1340,8 @@ pub fn App.act(mut a: App, msg: Msg) {
 fn App.begin_scan(mut a: App, root: str) {
     a.busy = true
     a.reading = true
+    a.scan_mft = false
+    a.after_scan = 0
     a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
     a.bars = [Bar {}; 15]
     a.disk = Disk.new(root, a.disk.now)

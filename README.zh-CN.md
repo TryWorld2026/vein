@@ -24,10 +24,10 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.3.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.4.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.2.3 构建未做 Authenticode 签名（SignPath Foundation 申请未通过），但每个 Release 附带 `SHA256SUMS.txt` 的 ECDSA P-256 签名（`SHA256SUMS.txt.sig`），内置更新器会自动验签；首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+当前 v0.2.4 构建未做 Authenticode 签名（SignPath Foundation 申请未通过），但每个 Release 附带 `SHA256SUMS.txt` 的 ECDSA P-256 签名（`SHA256SUMS.txt.sig`），内置更新器会自动验签；首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
 ## 代码签名与校验
 
@@ -44,9 +44,9 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 
 ## 功能
 
-- **实时扫描与矩形树图**：以管理员身份扫描 NTFS 驱动器根目录时直接读取 `$MFT`（支持驻留/非驻留 `$DATA`、扩展属性，跳过元数据记录），否则回退到 Win32 扫描器；回退路径使用 `GetFileInformationByHandleEx` 批量读取目录、16 个扫描工作线程、大文件（≥ 1 MB）直读 `CreateFileW` 快速路径与长路径（`\\?\`）扩展长度目录句柄。扫描过程中树图实时生长；进度显示文件数、文件夹数、已读逻辑字节与耗时，`取消扫描` 会停止读取并保留已扫描结果
+- **实时扫描与矩形树图**：以管理员身份扫描 NTFS 驱动器根目录时直接读取 `$MFT`（支持驻留/非驻留 `$DATA`、扩展属性，跳过元数据记录），否则回退到 Win32 扫描器；回退路径使用 `GetFileInformationByHandleEx` 批量读取目录、16 个扫描工作线程、大文件（≥ 1 MB）直读 `CreateFileW` 快速路径与长路径（`\\?\`）扩展长度目录句柄。扫描过程中树图实时生长；进度显示文件数、文件夹数、已读逻辑字节与耗时，`取消扫描` 会停止读取并保留已扫描结果。底部状态栏标明当前/上次扫描使用 `MFT 加速`/`MFT` 还是 `标准扫描`/`Walker`；扫描 API 提供 `disable_mft()`（强制 Win32 目录枚举）与 `used_mft()`
 - **保护文件夹**：在文件夹卡片上点击`保护`即可添加路径规则（写入设置文件 `protect=`）；被保护的文件夹及其下所有子项无法移至回收站，跨重新扫描保留，可在卡片上`取消保护`
-- **盘符切换与磁盘总览**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描；浏览页还显示各固定盘的已用/总容量与剩余空间（定期及清理后刷新），点击即可切换磁盘；一次仍只处理一个根目录
+- **盘符切换、全部磁盘总览首页与 MFT 加速**：顶栏列出本机固定磁盘、可移动盘与 RAM 盘（`C:` `D:` `E:` …，由 `GetLogicalDriveStringsW` 枚举并过滤 `DRIVE_FIXED`、`DRIVE_REMOVABLE`、`DRIVE_RAMDISK`），一键切换根目录重新扫描。无参数启动默认进入总览首页（顶栏也有 `总览`/`Overview` 按钮）：展示跨盘总剩余/总容量，每个固定盘一张卡片（容量、扫描统计与 MFT 标记），以及明确的 `浏览` / `清理` / `查重` 入口按钮（扫描进行中点击会记录意图，在当前扫描结束后自动执行）；已完成的全盘扫描会自动回填对应卡片。非管理员在总览页可点击`以管理员身份加速扫描`（`Enable MFT fast scan`），通过 UAC 在新进程以管理员身份重新打开当前根目录。一次只扫描一个根目录
 - **文件夹选择与拖放**：点击 `选择文件夹…` 打开系统文件夹选择器，或直接把文件夹拖到窗口即可扫描该目录；文件与特殊位置会给出明确提示
 - **浏览模式**：`浏览` 标签展示当前磁盘的文件夹结构与 ≥ 1 MB 文件（搜索与筛选在停止输入 0.12 秒后更新；实时扫描期间仅当视图增长 2% 或经过 0.6 秒才重算布局，而非每帧重算），点击地图上的文件夹直接进入，点击文件显示卡片（`打开`、`复制路径`、`移至回收站`）；`Ctrl+点击`文件夹可选中并直接`移至回收站`，进入文件夹后右侧顶部也可移除当前文件夹（也可点击面包屑进入上级/下级）；右侧实时显示空间类型分布（视频/图片/音频/压缩包/文档/代码/程序/磁盘镜像/其他）与全局最大文件 Top 200（≥ 1 MB）；可移除有身份的文件夹或 ≥ 1 MB 文件，小于 1 MB 的文件只计入统计、不单独移除
 - **重复文件**：`重复` 标签扫描当前根目录（或在浏览页通过`查重`只扫描所选子目录）的全部文件，先按大小分组，对 >128 KiB 的候选先用首尾 64 KiB SHA-256 预筛，只对剩余可疑文件完整计算哈希，按可释放空间从大到小列出内容相同的文件组。运行中的扫描可以取消并保留已找到的分组；打开一组可选择保留哪一份（受保护文件夹与 `.git` 元数据会被拒绝；硬链接一起移动），确认后将其余副本移入回收站；离开重复视图时自动重新扫描刷新磁盘图。零字节文件与硬链接重复会被正确处理，扫描后被修改的文件会因身份/时间校验被拒绝。
@@ -60,7 +60,7 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 - **卡片操作**：`打开`、`复制路径`、`定位`、`打开所在文件夹`（文件资源管理器）、文件夹的`保护`/`取消保护`，以及 `移至回收站`
 - **Git worktree 检查**：读取本地 Git 状态，或通过 `gh` 查询 GitHub PR 合并状态；只读检查，给出保留/可移除建议
 - **中英双语**：全部界面文案逐条对照
-- **命令行**：`--version` 打印版本，`--scan <目录>` 与 `--scan <目录> --json` 输出非交互式扫描摘要，`--duplicates <目录>` 与 `--duplicates <目录> --json` 输出内容相同的文件组，`--context-menu install|remove` 为便携版添加或移除当前用户资源管理器文件夹右键菜单项，`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
+- **命令行**：`--version` 打印版本，`--scan <目录> [--walker]` 与 `--scan <目录> --json [--walker]` 输出非交互式扫描摘要（JSON 含 `mode` 字段，`--walker` 强制 Win32 目录枚举），`--duplicates <目录>` 与 `--duplicates <目录> --json` 输出内容相同的文件组，`--context-menu install|remove` 为便携版添加或移除当前用户资源管理器文件夹右键菜单项，`--render` 导出帧序列，`--time` 打印扫描统计，便于回归与性能比较
 - **安装版右键菜单（可选）**：安装向导可勾选“在文件夹右键菜单添加‘用盘脉打开’”，为文件夹与文件夹空白处添加当前用户注册表项，卸载时移除
 - **诊断日志**：任务、扫描、移除与更新结果追加写入 `%LOCALAPPDATA%\Vein\logs\vein.log`（超过 512 KB 轮转为 `vein.log.old`）；不向外部上传遥测
 - **目录身份**：身份核对使用 NTFS 卷序列号与句柄级 `FileIdInfo` 文件 ID；重新扫描未改动目录仍会校验，目录内容变化但身份未变时修改时间不再阻止移除
@@ -94,13 +94,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.3 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.4 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
 
 单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.3
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.4
 ```
 
 推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。
@@ -137,7 +137,8 @@ powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.e
 ```text
 vein.exe                                打开窗口，扫描 %USERPROFILE%
 vein.exe ROOT                           打开窗口，扫描指定目录
-vein.exe ROOT --time                    只扫描，打印文件/节点/分类体积与耗时
+vein.exe --scan ROOT [--json] [--walker]  非交互式扫描摘要（JSON 含 mode，--walker 强制 Win32 扫描）
+vein.exe ROOT --time [--walker]           只扫描，首行打印 mode，随后打印文件/节点/分类体积与耗时
 vein.exe --duplicates ROOT [--json]     只扫描，列出内容相同的文件组
 vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```
@@ -145,6 +146,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 - `--time` 示例输出：
 
   ```text
+  mode walker
   10 files, 19 nodes, 0 private, 55 MB, 38 MB bloat in 2 items
   read 5 ms, finish 0 ms
   Sizes are logical file lengths, not estimates of space freed.
@@ -181,7 +183,7 @@ vein.exe ROOT --render FROM TO [SPEED [EVERY [intro|flow|dupes]]]
 ```sh
 blood check                    # 0 错误
 blood lint *.blood             # 0 警告
-blood test vein_tests.blood    # 69 项测试
+blood test vein_tests.blood    # 73 项测试
 blood build -o vein.exe
 ```
 
@@ -212,9 +214,9 @@ vein/
 ├── update.blood        自更新状态、Release 版本比较与 FFI 封装
 ├── update_win.c        Windows 更新工作线程（WinHTTP Release 查询、安装包下载、SHA-256 校验、启动安装器）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
-├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本与 build.ps1
+├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本、build.ps1 与 MFT 对照脚本 verify-mft.ps1
 ├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
-├── vein_tests.blood    68 个测试
+├── vein_tests.blood    73 个测试
 ├── package.blood       包清单（FFI 符号、依赖）
 ├── workspace.blood     workspace 成员
 ├── docs/               windows-feasibility.md、upstream.md、screenshots/
@@ -246,10 +248,10 @@ vein/
 - 盘符列表、文件夹选择器、拖放目标、回收站操作条与文件夹操作依赖 Windows Shell；打开/清空回收站、选择文件夹或定位失败会在界面提示
 - 上游 Leech 持续更新，目前没有自动同步 CI；同步需按 `docs/upstream.md` 手动移植
 - 更新检查需要访问 GitHub Releases；离线或检查失败时顶栏显示重试（启动检查保持静默），不阻塞扫描与清理
-- 界面与状态测试目前为 `vein_tests.blood` 69 项；vendored `pkg/ui` 自带测试未纳入默认运行
-- 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮切换，暂无“全部磁盘”汇总与跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；NTFS MFT 加速仅用于管理员扫描整个驱动器根目录（子文件夹扫描仍走 Win32 枚举）；暂无内容搜索；右键菜单项由安装版的可选任务添加，或便携版执行 `vein --context-menu install` 添加（`remove` 移除）
+- 界面与状态测试目前为 `vein_tests.blood` 73 项；vendored `pkg/ui` 自带测试未纳入默认运行
+- 通用磁盘查看阶段 A：一次一个根目录（用盘符按钮或总览页切换；总览首页按已完成的全盘扫描汇总各盘卡片，暂不支持跨盘迁移）；最大文件列表下限 1 MB、上限 200 项；空间类型按扩展名归并；NTFS MFT 加速仅用于管理员扫描整个驱动器根目录（子文件夹扫描仍走 Win32 枚举，或用 `--walker` 强制）；暂无内容搜索；右键菜单项由安装版的可选任务添加，或便携版执行 `vein --context-menu install` 添加（`remove` 移除）。
 - 重复文件检测对同大小候选先用首尾 64 KiB SHA-256 预筛，仅对 >128 KiB 的剩余可疑文件完整计算哈希（无完整文件哈希缓存）；每组按硬链接集合只显示一份物理副本；运行中的重复扫描可取消并保留已找到的分组；失败或受保护的副本会留在组内以便重试，而不是被丢弃
-- 非交互式 `--scan --json` 输出紧凑扫描摘要；`--duplicates --json` 列出重复组及每一份路径。两者都不会打开窗口
+- 非交互式 `--scan --json` 输出紧凑扫描摘要（含 `mode`：`"mft"` 或 `"walker"`）；`--walker` 强制使用 Win32 目录枚举；`--duplicates --json` 列出重复组及每一份路径。两者都不会打开窗口
 - 仅提供 Windows 构建；Linux/其他平台未维护
 
 ## 参与贡献

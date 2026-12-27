@@ -49,30 +49,119 @@ priv fn fit<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font, cut: Cut) -> str {
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let (mw, mh) = a.map_size()
+    let page_w = if a.overview { std.num.max(a.w - PAD * 2.0, 200.0) } else { mw }
     v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenFolder)
     v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, .CopyPath)
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
     v.stack("shell", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed(mw + PAD), h: .Fill, pad: ui.Insets { left: PAD } }) { mut v =>
-                crumbs(a, mut v, mw)
-                v.stack("map", ui.Box { w: .Fixed(mw), h: .Fixed(mh), style: v.style(ui.Style { clip_children: true }) }) { mut v => map(a, mut v, mw, mh) }
-                v.on_input() { move e =>
-                    match e.kind {
-                        .Move => .Send(.Hover { x: e.x, y: e.y })
-                        .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
-                        .Cancel => .Send(.Leave)
-                        .Leave => .Send(.Leave)
-                        .Down { button: .Left, .. } => if e.mods.ctrl || e.mods.cmd { .Send(.SelectAt { x: e.x, y: e.y }) } else { .Send(.Press { x: e.x, y: e.y }) }
-                        _ => .Pass
+            v.col("left", ui.Box { w: .Fixed(if a.overview { a.w } else { mw + PAD }), h: .Fill, pad: ui.Insets { left: PAD } }) { mut v =>
+                crumbs(a, mut v, page_w)
+                if a.overview {
+                    v.stack("overview", ui.Box { w: .Fixed(page_w), h: .Fixed(mh), style: v.style(ui.Style { clip_children: true }) }) { mut v => overview_page(a, mut v, page_w) }
+                } else {
+                    v.stack("map", ui.Box { w: .Fixed(mw), h: .Fixed(mh), style: v.style(ui.Style { clip_children: true }) }) { mut v => map(a, mut v, mw, mh) }
+                    v.on_input() { move e =>
+                        match e.kind {
+                            .Move => .Send(.Hover { x: e.x, y: e.y })
+                            .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
+                            .Cancel => .Send(.Leave)
+                            .Leave => .Send(.Leave)
+                            .Down { button: .Left, .. } => if e.mods.ctrl || e.mods.cmd { .Send(.SelectAt { x: e.x, y: e.y }) } else { .Send(.Press { x: e.x, y: e.y }) }
+                            _ => .Pass
+                        }
                     }
                 }
-                foot(a, mut v, mw)
+                foot(a, mut v, page_w)
             }
-            panel(a, mut v)
+            if !a.overview { panel(a, mut v) }
         }
-        if a.folded { fold_menu(a, mut v, mw) }
+        if a.folded && !a.overview { fold_menu(a, mut v, mw) }
+    }
+}
+
+priv fn scan_mode_short(a: App) -> str { if a.scan_mft { tr(a, "MFT 加速", "MFT") } else { tr(a, "标准扫描", "Walker") } }
+
+priv fn overview_totals(a: App) -> (u64, u64) {
+    let free: u64 = 0
+    let total: u64 = 0
+    for sp in a.drive_spaces {
+        free += sp.free
+        total += sp.total
+    }
+    (free, total)
+}
+
+/// Landing page listing every fixed drive with capacity, last scan summary and three ways in.
+priv fn overview_page(a: App, mut v: ui.View<Msg>, w: f32) {
+    v.row("ovHead", ui.Box { w: .Fixed(w), h: .Fixed(46.0), align: .Center, gap: 10.0 }) { mut v =>
+        v.text("ovTitle", tr(a, "磁盘总览", "Drives overview"), font(mut v, 25.0, SERIF, 1.0))
+        v.space()
+        if !a.is_admin && std.os.target_os() == 2 {
+            v.button_box("speedUpOverview", tr(a, "以管理员身份加速扫描", "Enable MFT fast scan"), .Fixed(if a.chinese { 152.0 } else { 164.0 }), .Fixed(28.0), control_off(mut v, false, a.busy && !a.reading), .SpeedUp)
+        }
+    }
+    let (free, total) = overview_totals(a)
+    let sub = if total > 0 {
+        if a.is_admin { tr(a, "${count_text(a.drives.len())} 块固定磁盘 · 可用 ${size_text(free)} / 共 ${size_text(total)} · 已启用管理员权限（MFT 加速可用）", "${count_text(a.drives.len())} fixed drives · ${size_text(free)} free of ${size_text(total)} · Administrator (MFT fast scan on)") }
+        else { tr(a, "${count_text(a.drives.len())} 块固定磁盘 · 可用 ${size_text(free)} / 共 ${size_text(total)} · 整盘默认标准扫描，管理员权限可启用 MFT 加速", "${count_text(a.drives.len())} fixed drives · ${size_text(free)} free of ${size_text(total)} · Standard scan by default; administrator enables MFT") }
+    } else { tr(a, "正在读取磁盘容量…", "Reading drive capacities…") }
+    v.text("ovSub", fit(mut v, sub, w, ui.Font.sized(12.5, ui.FACE_MEDIUM), .Middle), font(mut v, 12.5, ui.FACE_MEDIUM, 0.68))
+    v.spacer("ovGap", .Fill, .Fixed(12.0))
+    if a.drives.is_empty() {
+        v.text("ovNone", tr(a, "未发现固定磁盘，可使用“选择文件夹…”打开任意目录。", "No fixed drives found. Use Choose folder to open any directory."), font(mut v, 13.0, ui.FACE_MEDIUM, 0.75))
+        return
+    }
+    v.scroll("ovList", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+        for i in 0..a.drives.len() {
+            overview_card(a, mut v, i, w)
+            v.spacer("ovCardGap$i", .Fill, .Fixed(10.0))
+        }
+    }
+}
+
+priv fn overview_card(a: App, mut v: ui.View<Msg>, i: u64, w: f32) {
+    let dr = a.drives[i]
+    let sp = if i < a.drive_spaces.len() { a.drive_spaces[i] } else { Space {} }
+    let short: str = if dr.len() >= 2 { dr[0..2].clone() } else { dr.clone() }
+    let scanning = a.reading && (a.disk.root == dr || a.disk.root.starts_with(dr))
+    let inner = w - 28.0
+    let off = a.busy && !a.reading
+    v.col("ovCard$i", ui.Box { w: .Fixed(w), h: .Fixed(128.0), pad: ui.Insets.all(13.0), gap: 5.0, style: v.style(ui.Style { bg: .Some(ink(SOLID, 1.0)), border_w: 1.0, border: .Some(ink(0x392c2e, 1.0)), radius: 10.0 }) }) { mut v =>
+        v.row("ovTop$i", ui.Box { w: .Fixed(inner), h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
+            v.text("letter$i", short, font(mut v, 17.0, ui.FACE_SEMIBOLD, 1.0))
+            v.text("path$i", dr, font(mut v, 12.0, ui.FACE_REGULAR, 0.5))
+            v.space()
+            let status = if scanning {
+                let mode = if a.scan_mft { tr(a, "MFT 加速 · ", "MFT · ") } else { "" }
+                tr(a, "${mode}正在扫描：${count_text(a.disk.files)} 文件 · ${size_text(a.disk.bytes(0))}", "${mode}Scanning: ${count_text(a.disk.files)} files · ${size_text(a.disk.bytes(0))}")
+            } else if drive_stat_for(a, dr) is .Some(st) {
+                let m = if st.mft { tr(a, "MFT", "MFT") } else { tr(a, "标准", "Walker") }
+                tr(a, "已扫描 ${count_text(st.files)} 文件 · 可清理 ${size_text(st.bloat)} · $m ${fixed(st.took.to_f64(), 1)}s", "Scanned ${count_text(st.files)} files · ${size_text(st.bloat)} cleanable · $m ${fixed(st.took.to_f64(), 1)}s")
+            } else { tr(a, "尚未扫描此磁盘", "Not scanned yet") }
+            v.text("status$i", fit(mut v, status, inner * 0.62, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Middle), font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
+        }
+        let frac = if sp.total > 0 { std.num.clamp((sp.total - sp.free).to_f64() / sp.total.to_f64(), 0.0, 1.0).to_f32() } else { 0.0 }
+        let bar_w = std.num.min(inner * 0.34, 240.0)
+        v.row("ovCapRow$i", ui.Box { w: .Fixed(inner), h: .Fixed(20.0), align: .Center, gap: 10.0 }) { mut v =>
+            v.stack("ovBar$i", ui.Box { w: .Fixed(bar_w), h: .Fixed(6.0), style: v.style(ui.Style { radius: 3.0, clip_children: true, bg: .Some(ink(0x2c2023, 1.0)) }) }) { mut v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, bar_w * frac, 6.0), fill: ink(if frac > 0.9 { FRESH } else { 0x9b4a55 }, 1.0), border_color: ui.Color.clear() })
+            }
+            let pct = fixed(frac.to_f64() * 100.0, 0)
+            let cap = if sp.total > 0 { tr(a, "可用 ${size_text(sp.free)} / 共 ${size_text(sp.total)}（已用 $pct%）", "${size_text(sp.free)} free of ${size_text(sp.total)} ($pct% used)") } else { tr(a, "容量未知", "Capacity unknown") }
+            v.text("ovCap$i", fit(mut v, cap, std.num.max(inner - bar_w - 12.0, 60.0), ui.Font.sized(12.0, ui.FACE_REGULAR), .Middle), font(mut v, 12.0, ui.FACE_REGULAR, 0.78))
+        }
+        v.row("ovActions$i", ui.Box { w: .Fixed(inner), h: .Fixed(28.0), align: .Center, gap: 7.0 }) { mut v =>
+            let detail = if drive_stat_for(a, dr) is .Some(st) {
+                tr(a, "逻辑大小 ${size_text(st.bytes)} · 节点文件 ${count_text(st.files)}", "Logical ${size_text(st.bytes)} · ${count_text(st.files)} files")
+            } else { tr(a, "选择一种方式开始分析", "Choose how to analyze this drive") }
+            v.text("ovDetail$i", fit(mut v, detail, std.num.max(inner - 224.0, 40.0), ui.Font.sized(12.0, ui.FACE_REGULAR), .Middle), font(mut v, 12.0, ui.FACE_REGULAR, 0.62))
+            v.space()
+            v.button_box("ovBrowse$i", tr(a, "浏览", "Browse"), .Fixed(64.0), .Fixed(28.0), control_off(mut v, false, off), .OverviewDrive { path: dr.clone(), mode: 0 })
+            v.button_box("ovClean$i", tr(a, "清理", "Cleanup"), .Fixed(64.0), .Fixed(28.0), control_off(mut v, true, off), .OverviewDrive { path: dr.clone(), mode: 1 })
+            v.button_box("ovDups$i", tr(a, "查重", "Dupes"), .Fixed(64.0), .Fixed(28.0), control_off(mut v, false, off), .OverviewDrive { path: dr.clone(), mode: 2 })
+        }
     }
 }
 
@@ -190,8 +279,10 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
         v.row("trail", ui.Box { w: .Fixed(trail), align: .Center, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            path_links(a, mut v, trail)
+            if a.overview { v.text("ovHere", tr(a, "全部磁盘", "All drives"), font(mut v, 14.0, ui.FACE_SEMIBOLD, 0.92)) }
+            else { path_links(a, mut v, trail) }
         }
+        if !a.overview { v.button_box("overviewBtn", tr(a, "总览", "Overview"), .Fixed(60.0), .Fixed(26.0), control(mut v, false), .Overview) }
         if a.flow.enabled {
             v.button_box("flat", tr(a, "平面", "Flat"), .Fixed(52.0), .Fixed(26.0), control(mut v, !a.flow.open), .ThreeD(false))
             v.button_box("flow", "3D", .Fixed(60.0), .Fixed(26.0), control(mut v, a.flow.open), .ThreeD(true))
@@ -205,7 +296,8 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     }
     v.row("tools", ui.Box { w: .Fixed(w), h: .Fixed(48.0), align: .Center, gap: 6.0, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
         if a.reading {
-            let progress = tr(a, "扫描中 · ${count_text(a.disk.files)} 个文件 · ${count_text(a.disk.folders)} 个文件夹 · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} 秒", "Scanning · ${count_text(a.disk.files)} files · ${count_text(a.disk.folders)} folders · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} s")
+            let m = if a.scan_mft { tr(a, "MFT 加速 · ", "MFT · ") } else { "" }
+            let progress = tr(a, "${m}扫描中 · ${count_text(a.disk.files)} 个文件 · ${count_text(a.disk.folders)} 个文件夹 · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} 秒", "${m}Scanning · ${count_text(a.disk.files)} files · ${count_text(a.disk.folders)} folders · ${size_text(a.disk.bytes(0))} · ${fixed(a.took.to_f64(), 1)} s")
             let room = std.num.max(w - 112.0, 120.0)
             v.text("progress", fit(mut v, progress, room, ui.Font.sized(13.0, ui.FACE_MEDIUM), .Middle), font(mut v, 13.0, ui.FACE_MEDIUM, 0.68))
             v.space()
@@ -268,7 +360,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
 priv fn trail_w(a: App, w: f32) -> f32 {
     let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
     let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
-    w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0 - update_width(a) - 4.0
+    w - buttons - 126.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0 - update_width(a) - 4.0 - (if a.overview { 0.0 } else { 64.0 })
 }
 
 fn trail_chain(a: App) -> Vec<u32> {
@@ -498,7 +590,8 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             return
         }
             let left = if a.disk.denied > 0 && !a.reading { tr(a, "Windows 无法读取 ${count_text(a.disk.denied)} 个文件夹中的全部条目。", "Windows could not read all entries in ${count_text(a.disk.denied)} folders.") } else { tr(a, "清理：只看 15 类可重建内容 · 红色表示可清理占比", "Cleanup: 15 rebuildable kinds only; red is the cleanable share") }
-        let right = if a.update.message != "" { a.update.message.clone() } else if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s") }
+        let mtag = scan_mode_short(a)
+        let right = if a.update.message != "" { a.update.message.clone() } else if a.reading { "" } else { tr(a, "${count_text(a.disk.files)} 个文件，用时 ${fixed(a.took.to_f64(), 1)} 秒 · $mtag", "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s · $mtag") }
         if a.dups && !a.reading {
             if a.dups_state.phase == .Scanning { right = tr(a, "正在查找重复文件…", "Finding duplicate files…") }
             else if a.dups_state.phase == .Ready { right = tr(a, "${count_text(a.dups_state.groups.len())} 组 · 可回收 ${size_text(a.dups_state.waste)}", "${count_text(a.dups_state.groups.len())} groups · ${size_text(a.dups_state.waste)} reclaimable") }
@@ -520,6 +613,11 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
                         else if bad > 0 { tr(a, "${size_text(bad)} / ${size_text(a.disk.bytes(node))} 待检查", "${size_text(bad)} of ${size_text(a.disk.bytes(node))} to review") } else { size_text(a.disk.bytes(node)) }
                 }
             }
+        }
+        if a.overview {
+            left = tr(a, "总览：选择一块磁盘的浏览、清理或查重；删除默认移入回收站。", "Overview: pick Browse, Cleanup or Dupes for a drive. Removals go to the Recycle Bin.")
+            let (free, total) = overview_totals(a)
+            if total > 0 { right = tr(a, "可用 ${size_text(free)} / 共 ${size_text(total)}", "${size_text(free)} free of ${size_text(total)}") }
         }
         let f = ui.Font.sized(12.0, ui.FACE_REGULAR)
         v.text("path", fit(mut v, left, w - v.measure_text(right, f) - 25.0, f, .Front), font(mut v, 12.0, ui.FACE_REGULAR, 0.6))

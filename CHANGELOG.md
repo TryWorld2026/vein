@@ -2,6 +2,16 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.4] - 2026-12-27
+
+### Added
+
+- **扫描模式可视与 MFT 加速入口**：状态栏标明当前/上次扫描使用 `MFT 加速`/`MFT` 还是 `标准扫描`/`Walker`；非管理员在总览页可点击`以管理员身份加速扫描`/`Enable MFT fast scan`（通过 UAC 在新进程以管理员身份重新打开当前根目录）；`Scan` 新增 `disable_mft()` 与 `used_mft()` 接口
+- **全部磁盘总览首页**：无参数启动默认进入总览页（顶栏也有`总览`/`Overview`按钮）；展示所有固定盘的总剩余/总容量、每张盘卡片（扫描状态、MFT 标记、文件数、可清理体积）以及三个明确入口：`浏览`/`清理`/`查重`（分别进入对应视图并扫描该盘；扫描进行中点击会记录意图并在当前扫描结束后执行）；全盘扫描结果自动回填到总览卡片
+- **CLI 扫描模式标识与强制回退**：`--scan ROOT --json` 增加 `"mode": "mft" | "walker"` 字段；`--scan ROOT [--walker]` 与 `ROOT --time --walker` 支持强制使用 Win32 目录枚举器，`--time` 输出首行标明 `mode mft` 或 `mode walker`
+- **MFT 等价性验证脚本**：新增 `installer/verify-mft.ps1`，在同一目录/卷上分别用 MFT 与 `--walker` 扫描，对比文件/目录/拒绝计数、总字节、可回收字节及清理项路径与体积，报告平均耗时与加速比；支持 `-Strict`、`-SkipAdminCheck`（供 CI 验证脚本本身）和 `-ReportJson`，非管理员默认返回退出码 2
+- **测试与 CI**：测试总数为 73（新增非管理员加速提权守卫、总览三模式路由与意图挂起、总览卡片扫描统计回填及离屏渲染）；CI Smoke test 校验 `--walker` JSON 模式，性能门禁步骤用 `-SkipAdminCheck -Strict` 验证 `verify-mft.ps1`
+
 ## [0.2.3] - 2026-12-27
 
 ### Added

@@ -99,9 +99,12 @@ jobs:
           Write-Host "vein.exe metadata: $($info.FileVersion) / $($info.ProductVersion) / $($info.OriginalFilename)"
 
       - name: Smoke test
+        shell: pwsh
         run: |
           ./vein.exe --version
           ./vein.exe . --time
+          $j = ./vein.exe --scan . --json --walker | ConvertFrom-Json
+          if ($j.mode -ne 'walker') { throw "Expected --scan --json --walker mode 'walker', got '$($j.mode)'" }
 
       - name: Scan performance guard
         shell: pwsh
@@ -121,6 +124,8 @@ jobs:
           $ms = [math]::Round($elapsed.TotalMilliseconds)
           Write-Host "scan fixture (2000 files): ${ms} ms"
           if ($ms -gt 15000) { throw "Scan performance regression: ${ms} ms > 15000 ms" }
+          & .\installer\verify-mft.ps1 -Root $root -SkipAdminCheck -Strict -Runs 1
+          if ($LASTEXITCODE -ne 0) { throw "verify-mft.ps1 walker contract check failed ($LASTEXITCODE)" }
 
       - name: Upload executable artifact
         uses: actions/upload-artifact@v7
