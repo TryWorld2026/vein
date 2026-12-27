@@ -164,6 +164,61 @@ pub fn DupScan.add_batch(mut s: DupScan, move files: Vec<FileHit>) {
     for f in move files { s.add(move f) }
 }
 
+/// Session cache of file hashes keyed by volume, file id, size and write time. Unchanged files
+/// are never hashed twice across repeated duplicate scans. Plain maps used from one worker.
+pub struct DupCache {
+    pub hashes: std.Map<str, str>
+    pub prefixes: std.Map<str, str>
+    pub entries: u64 = 0
+    pub hits: u64 = 0
+}
+
+pub fn DupCache.new() -> DupCache {
+    DupCache { hashes: std.Map.new(), prefixes: std.Map.new(), entries: 0, hits: 0 }
+}
+
+priv const DUP_CACHE_MAX: u64 = 65_536
+
+priv fn cache_key(id: FolderId, bytes: u64) -> str {
+    if id.ino == 0 || id.device == 0 { return "" }
+    "${id.device}:${id.ino}:${bytes}:${id.seconds}:${id.nanos}"
+}
+
+pub fn cached_full_hash(path: str, bytes: u64, id: FolderId, mut cache: DupCache) -> Option<str> needs { std.sys.Fs } {
+    let key = cache_key(id, bytes)
+    if key == "" { return file_hash(path) }
+    let found_hash = cache.hashes.remove(key)
+    if found_hash is .Some(hit) {
+        cache.hashes.insert(key, hit.clone())
+        cache.hits += 1
+        return .Some(hit)
+    }
+    let got = file_hash(path)
+    if got is .Some(h) && cache.entries < DUP_CACHE_MAX {
+        cache.hashes.insert(key, h.clone())
+        cache.entries += 1
+    }
+    got
+}
+
+priv fn cached_prefix_hash(path: str, bytes: u64, id: FolderId, mut cache: DupCache) -> Option<str> needs { std.sys.Fs } {
+    if bytes <= PREFILTER_LIMIT { return cached_full_hash(path, bytes, id, mut cache) }
+    let key = cache_key(id, bytes)
+    if key == "" { return file_prefix(path, bytes) }
+    let found_prefix = cache.prefixes.remove(key)
+    if found_prefix is .Some(hit) {
+        cache.prefixes.insert(key, hit.clone())
+        cache.hits += 1
+        return .Some(hit)
+    }
+    let got = file_prefix(path, bytes)
+    if got is .Some(p) && cache.entries < DUP_CACHE_MAX {
+        cache.prefixes.insert(key, p.clone())
+        cache.entries += 1
+    }
+    got
+}
+
 /// Hashes every same-size candidate and returns the equal-content groups, largest waste first.
 pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
     let ctl = DupCtl.new()
@@ -173,6 +228,12 @@ pub fn DupScan.finish(mut s: DupScan) -> Vec<DupGroup> needs { std.sys.Fs } {
 /// Same as `finish`, stopping between files when `ctl` is cancelled. Groups finished before the
 /// stop are kept.
 pub fn DupScan.finish_watch(mut s: DupScan, ctl: DupCtl) -> Vec<DupGroup> needs { std.sys.Fs } {
+    let cache = DupCache.new()
+    s.finish_with_cache(ctl, mut cache)
+}
+
+/// Same as `finish_watch`, reusing `cache` for files whose size and mtime have not changed.
+pub fn DupScan.finish_with_cache(mut s: DupScan, ctl: DupCtl, mut cache: DupCache) -> Vec<DupGroup> needs { std.sys.Fs } {
     let pool: std.Map<u64, DupGroup> = std.Map.new()
     let by_waste: std.Map<u64, Vec<u64>> = std.Map.new()
     let groups: Vec<DupGroup> = []
@@ -182,7 +243,7 @@ pub fn DupScan.finish_watch(mut s: DupScan, ctl: DupCtl) -> Vec<DupGroup> needs 
         let by_prefix: std.Map<str, Vec<DupFile>> = std.Map.new()
         for f in move bucket {
             if ctl.is_cancelled() { break }
-            let prefix = file_prefix(f.paths[0], f.bytes)
+            let prefix = cached_prefix_hash(f.paths[0], f.bytes, f.identity, mut cache)
             if prefix is .Some(p) {
                 if by_prefix.contains(p) {
                     let list = by_prefix.remove(p)
@@ -221,7 +282,7 @@ pub fn DupScan.finish_watch(mut s: DupScan, ctl: DupCtl) -> Vec<DupGroup> needs 
                     let by_hash: std.Map<str, Vec<DupFile>> = std.Map.new()
                     for f in move files {
                         if ctl.is_cancelled() { break }
-                        let hash = file_hash(f.paths[0])
+                        let hash = cached_full_hash(f.paths[0], f.bytes, f.identity, mut cache)
                         if hash is .Some(h) {
                             if by_hash.contains(h) {
                                 let list = by_hash.remove(h)
@@ -302,6 +363,12 @@ pub fn find_duplicates(root: str) -> DupReport needs { std.tasks.Tasks, std.os.L
 
 /// Same as `find_duplicates`, with a shared stop flag so the user can cancel a long scan.
 pub fn find_duplicates_ctl(root: str, ctl: DupCtl) -> DupReport needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
+    let cache = DupCache.new()
+    find_duplicates_cached(root, ctl, mut cache)
+}
+
+/// Same as `find_duplicates_ctl`, sharing `cache` across scans for unchanged files.
+pub fn find_duplicates_cached(root: str, ctl: DupCtl, mut cache: DupCache) -> DupReport needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, WinScanSys } {
     let start = std.perf.now_ns()
     let scan = Scan.new()
     scan.collect_files()
@@ -326,7 +393,7 @@ pub fn find_duplicates_ctl(root: str, ctl: DupCtl) -> DupReport needs { std.task
     let files = acc.files()
     let groups: Vec<DupGroup> = []
     if !cancelled {
-        groups = acc.finish_watch(ctl)
+        groups = acc.finish_with_cache(ctl, mut cache)
     }
     let stopped = cancelled || ctl.is_cancelled()
     let candidates: u64 = 0

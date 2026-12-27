@@ -98,6 +98,8 @@ priv fn overview_page(a: App, mut v: ui.View<Msg>, w: f32) {
     v.row("ovHead", ui.Box { w: .Fixed(w), h: .Fixed(46.0), align: .Center, gap: 10.0 }) { mut v =>
         v.text("ovTitle", tr(a, "磁盘总览", "Drives overview"), font(mut v, 25.0, SERIF, 1.0))
         v.space()
+        let sub_label = if a.sub_mft { tr(a, "子目录 MFT：开", "Subfolder MFT: On") } else { tr(a, "子目录 MFT：关", "Subfolder MFT: Off") }
+        v.button_box("subMftOverview", sub_label, .Fixed(if a.chinese { 124.0 } else { 144.0 }), .Fixed(28.0), control_off(mut v, false, false), .ToggleSubMft)
         if !a.is_admin && std.os.target_os() == 2 {
             v.button_box("speedUpOverview", tr(a, "以管理员身份加速扫描", "Enable MFT fast scan"), .Fixed(if a.chinese { 152.0 } else { 164.0 }), .Fixed(28.0), control_off(mut v, false, a.busy && !a.reading), .SpeedUp)
         }

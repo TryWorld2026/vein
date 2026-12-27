@@ -2,6 +2,20 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **MFT 快扫支持任意本地 NTFS 子目录（`--mft` 显式开启）**：放开本地驱动器路径限制（`mft_root_supported`），C 侧按目标目录的 MFT 记录号筛选子树并按父记录排序，`mft_used` 延至记录全部解析成功后再置位。实测直读整卷 `$MFT` 有固定约 3–8 秒耗时（子目录实测 `E:\CodingXM\ Vein` 5600 文件：MFT 3.0–5.4s 对比 Walker 0.12–0.15s，文件/目录/字节数完全一致），中小子目录反而比 Walker 慢，因此子目录默认仍走 Walker，需要时通过总览页开关、CLI `--mft`（或 `Scan.enable_sub_mft()`）开启；盘符根目录在管理员下默认仍优先 MFT。`installer/verify-mft.ps1` 的 MFT 侧改为显式传 `--mft`，现可直接对比验证子目录（`-Root C:\path\to\dir`）。另补充 `node_modules` 列表不完整（含目录联接重解析点）时不计入清理项的保护逻辑回归测试。
+- **总览页子目录 MFT 开关**：总览标题栏新增“子目录 MFT：开/关”切换按钮（`Msg.ToggleSubMft`），通过 `settings.txt` 的 `sub_mft=` 持久化；开启后 GUI 扫描子文件夹且进程为管理员时调用 `Scan.enable_sub_mft()` 走 MFT 直读，非管理员自动回退 Walker。
+- **重复文件会话内哈希缓存**：新增 `DupCache`，以 `卷号 + 文件ID + 大小 + 修改时间（秒与纳秒）` 为键缓存预筛哈希与完整 SHA-256（上限 65,536 条，缺失标识的文件不缓存）；GUI 后台查重线程跨扫描共享缓存，重复查重未变更文件不再重复读盘算哈希，文件大小或 mtime 变化自动失效重算。
+
+### Changed
+
+- **Lint 与代码整理**：`github_at` 改用 `GhApiReq` 结构体参数消除 `swappable_str_params`；新增 `blood-lint.json` 放行 `large_copy_struct` 规则（布局/扫描热路径的 `Cell`/`Node`/`Listed` 按值复制是有意设计），CI 根目录 `blood lint *.blood` 零提示输出。
+- **每周上游检查 CI**：新增 `.github/workflows/upstream-sync.yml`（每周一 UTC 03:20 及手动触发），对比 `docs/upstream.md` 记录的 Leech 基线与 `cyriltovena/leech@main`，有新提交时创建或更新带 `upstream-sync` 标签的单一 Issue（不自动改代码）。
+- README 去掉写死的测试数量，同步更新 MFT 适用范围、查重缓存与上游检查说明。
+
 ## [0.2.5] - 2026-12-27
 
 ### Fixed

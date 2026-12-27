@@ -135,6 +135,7 @@ pub struct Scan {
     priv all_files: std.sync.Atomic<bool>
     priv no_mft: std.sync.Atomic<bool>
     priv mft_used: std.sync.Atomic<bool>
+    priv sub_mft: std.sync.Atomic<bool>
 }
 
 pub fn Scan.new() -> Scan {
@@ -142,7 +143,7 @@ pub fn Scan.new() -> Scan {
         todo: std.sync.Channel.unbounded<Work>(), found: std.sync.Channel.new<Batch>(64)
         open: std.sync.Atomic.new(0u64), next_id: std.sync.Atomic.new(1u32)
         idle: std.sync.Atomic.new(0u32), stop: std.sync.Atomic.new(false), all_files: std.sync.Atomic.new(false)
-        no_mft: std.sync.Atomic.new(false), mft_used: std.sync.Atomic.new(false)
+        no_mft: std.sync.Atomic.new(false), mft_used: std.sync.Atomic.new(false), sub_mft: std.sync.Atomic.new(false)
     }
 }
 
@@ -159,6 +160,10 @@ pub fn Scan.collect_files(s: Scan) { s.all_files.store(true, .Release) }
 
 /// Forces the Win32 directory walker, for benchmarks and MFT comparisons.
 pub fn Scan.disable_mft(s: Scan) { s.no_mft.store(true, .Release) }
+
+/// Opts subfolder scans into MFT reads. Off by default because reading the whole volume MFT has a
+/// fixed cost (~3-8s) and is slower than walking mid-size subtrees; volume roots always prefer MFT.
+pub fn Scan.enable_sub_mft(s: Scan) { s.sub_mft.store(true, .Release) }
 
 /// True once the scan committed to the MFT path (it never falls back after that).
 pub fn Scan.used_mft(s: Scan) -> bool { s.mft_used.load(.Acquire) }
@@ -199,14 +204,27 @@ pub fn mft_ancestor_hit(queue: Vec<MftDir>, qi: u64, cand: u64) -> bool {
     false
 }
 
+/// True for local drive paths like `C:\` or `C:\Users\me` (not bare `C:` or UNC paths). The C
+/// helper validates the volume is NTFS and readable before returning any record.
+pub fn mft_root_supported(root: str) -> bool {
+    if root.len < 3 { return false }
+    let c = root.byte(0)
+    if !((c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)) { return false }
+    if root.byte(1) != 58u8 { return false }
+    root.byte(2) == 92u8 || root.byte(2) == 47u8
+}
+
 /// Fast path: read the NTFS Master File Table directly when running as administrator. The C
-/// helper writes a compact record list; this converts it into the same Batch tree as the walker.
-/// Any failure returns false before sending a batch, so the normal scanner takes over cleanly.
+/// helper writes a compact record list for `root` (volume root or subfolder); this converts it
+/// into the same Batch tree as the walker. Any failure returns false before sending a batch, so
+/// the normal scanner takes over cleanly.
 priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys } {
-    // The MFT describes a whole volume; subfolder scans use the faster directory walker.
+    if !mft_root_supported(root) { return false }
     let end = root.len
-    while end > 0 && (root.byte(end - 1) == 92u8 || root.byte(end - 1) == 47u8) { end -= 1 }
-    if end < 2 || end > 3 || root.byte(1) != 58u8 { return false }
+    while end > 2 && (root.byte(end - 1) == 92u8 || root.byte(end - 1) == 47u8) { end -= 1 }
+    if end > 2 && !s.sub_mft.load(.Acquire) { return false }
+    let st = try { std.sys.Fs.lstat(root)? } catch { std.sys.IoError { .. } => return false }
+    if st.kind != .Dir { return false }
     let root_id = path_identity(root)
     if root_id.device == 0 || root_id.ino == 0 { return false }
     let root_wide = win_wide(root)
@@ -233,7 +251,6 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
     let root_ref = std.bytes.load_u64_le(src, 8)
     let count = std.bytes.load_u64_le(src, 16)
     if (root_ref & MFT_MASK) != (root_id.ino & MFT_MASK) || count > 4_000_000 { return false }
-    s.mft_used.store(true, .Release)
     let recs: Vec<MftRec> = []
     recs.reserve(count)
     let off: u64 = 32
@@ -252,6 +269,7 @@ priv fn mft_scan_run(s: Scan, root: str) -> bool needs { std.sys.Fs, WinScanSys 
         off = name_start + units_n * 2
         i += 1
     }
+    s.mft_used.store(true, .Release)
     let root_idx = root_id.ino & MFT_MASK
     let queue: Vec<MftDir> = []
     queue.push(MftDir { mft_idx: root_idx, node: 0, qp: 0, path: root.clone(), identity: root_id })

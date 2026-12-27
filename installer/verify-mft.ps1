@@ -2,6 +2,7 @@
 # Usage (run in an elevated PowerShell for the real MFT path):
 #   powershell -ExecutionPolicy Bypass -File installer\verify-mft.ps1 -Root C:\
 #   powershell -ExecutionPolicy Bypass -File installer\verify-mft.ps1 -Root C:\ -Strict
+#   powershell -ExecutionPolicy Bypass -File installer\verify-mft.ps1 -Root C:\Users\me\src -Strict
 # Non-elevated smoke check of the CLI and fallback contract:
 #   powershell -ExecutionPolicy Bypass -File installer\verify-mft.ps1 -SkipAdminCheck -Runs 1
 
@@ -46,7 +47,7 @@ if (-not $isAdmin -and -not $SkipAdminCheck) {
 
 function Invoke-VeinScan {
     param([bool]$Walker, [int]$Index)
-    $modeArgs = if ($Walker) { @("--walker") } else { @() }
+    $modeArgs = if ($Walker) { @("--walker") } else { @("--mft") }
     $allArgs = @("--scan", $Root, "--json") + $modeArgs
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     # vein.exe is GUI-subsystem: PowerShell `&` redirection can return empty output and unset $LASTEXITCODE.

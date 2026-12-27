@@ -144,7 +144,8 @@ static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t re
                     uint32_t fat = rd32(v + 56);
                     if (p->info[base].ftime == 0 && ft) p->info[base].ftime = ft;
                     if (fsz > p->info[base].fn_size) p->info[base].fn_size = fsz;
-                    if (p->info[base].attrs == 0) p->info[base].attrs = fat;
+                    // $FILE_NAME flags match Win32 attributes; $STANDARD_INFORMATION can carry stale NTFS bits (e.g. 0x400).
+                    p->info[base].attrs = fat;
                     if (p->info[base].parent_idx == 0xFFFFFFFFu) p->info[base].parent_idx = (uint32_t)(parent & MFT_MASK);
                     push_ent(p, base, parent, v + 66, units);
                 }

@@ -7,6 +7,8 @@ pub struct Settings {
     pub root: str = ""
     pub width: u32 = 0
     pub height: u32 = 0
+    /// Subfolder scans use MFT when running as administrator (off by default; root MFT is unaffected).
+    pub sub_mft: bool = false
     /// Absolute folders Vein must never offer to remove, one `protect=` line each.
     pub protect: Vec<str> = []
 }
@@ -39,6 +41,8 @@ pub fn parse_settings(text: str) -> Settings {
         } else if key == "height" {
             let n = try { std.num.parse_u64(value)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
             if n > 0 && n <= 0xFFFF_FFFF { out.height = n.to_u32() }
+        } else if key == "sub_mft" {
+            out.sub_mft = value == "1" || value == "true"
         } else if key == "protect" {
             if value != "" { out.protect.push(value.clone()) }
         }
@@ -48,7 +52,8 @@ pub fn parse_settings(text: str) -> Settings {
 
 pub fn encode_settings(s: Settings) -> str {
     let lang = if s.chinese { "zh" } else { "en" }
-    let out = "lang=$lang\nroot=${s.root}\nwidth=${s.width}\nheight=${s.height}\n"
+    let sub_mft = if s.sub_mft { "1" } else { "0" }
+    let out = "lang=$lang\nroot=${s.root}\nwidth=${s.width}\nheight=${s.height}\nsub_mft=$sub_mft\n"
     for p in s.protect { out.push("protect=$p\n") }
     out
 }

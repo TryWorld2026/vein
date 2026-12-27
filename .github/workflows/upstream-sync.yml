@@ -1,0 +1,73 @@
+name: upstream-sync
+
+on:
+  schedule:
+    - cron: '20 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: true
+
+jobs:
+  check-leech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check Leech main against recorded baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=$(grep -E '^\| `cyriltovena/leech` \| `main` @ `[0-9a-f]+`' docs/upstream.md | head -1 | sed -E 's/.*`main` @ `([0-9a-f]+)`.*/\1/')
+          if [ -z "$base" ]; then
+            echo "Could not find Leech baseline in docs/upstream.md" >&2
+            exit 1
+          fi
+          latest=$(gh api repos/cyriltovena/leech/commits/main --jq .sha)
+          echo "Baseline: $base, Leech main: $latest"
+          ahead=$(gh api "repos/cyriltovena/leech/compare/${base}...${latest}" --jq .ahead_by)
+          gh label create upstream-sync --color 0e8a16 --description "Upstream Leech sync reminder" --force >/dev/null
+          if [ "$ahead" = "0" ]; then
+            echo "Leech main is at or behind recorded baseline."
+            exit 0
+          fi
+          marker="<!-- leech-main: ${latest} -->"
+          existing=$(gh issue list --state open --label upstream-sync --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            current=$(gh issue view "$existing" --json body --jq .body || true)
+            if printf '%s' "$current" | grep -Fq "$marker"; then
+              echo "Open issue #$existing already tracks ${latest}."
+              exit 0
+            fi
+          fi
+          body_file="$RUNNER_TEMP/upstream-issue.md"
+          {
+            echo "$marker"
+            echo "## 上游 Leech 有 ${ahead} 个新提交待评估"
+            echo ""
+            echo "- 本地记录基线（见 \`docs/upstream.md\`）：\`${base}\`"
+            echo "- 当前 \`cyriltovena/leech@main\`：\`${latest}\`"
+            echo "- 对比链接：https://github.com/cyriltovena/leech/compare/${base}...${latest}"
+            echo ""
+            echo "最近提交（最多列出末尾 30 条，完整列表见对比链接）："
+            echo ""
+            gh api "repos/cyriltovena/leech/compare/${base}...${latest}" --jq '.commits[-30:][] | "- `" + (.sha[0:8]) + "` " + (.commit.message | split("\n")[0] | gsub("[\r\n]"; " "))'
+            echo ""
+            echo "---"
+            echo "本 Issue 由 \`.github/workflows/upstream-sync.yml\` 每周自动检查维护；同步完成后请按 \`docs/upstream.md\` 更新基线并关闭本 Issue。"
+          } > "$body_file"
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --title "上游 Leech 有新提交待同步（截至 ${latest:0:8}）" --body-file "$body_file"
+            echo "Updated existing issue #$existing"
+          else
+            gh issue create --title "上游 Leech 有新提交待同步（截至 ${latest:0:8}）" --label upstream-sync --body-file "$body_file"
+            echo "Created upstream-sync issue"
+          fi

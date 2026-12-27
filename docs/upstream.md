@@ -3,6 +3,8 @@
 Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并依赖 Blood 的 `pkg/ui`。
 本文件记录同步时的上游版本与本地补丁，方便下次对齐上游。
 
+自动提醒：`.github/workflows/upstream-sync.yml` 每周一（UTC 03:20）及手动触发时读取下表中的 Leech 基线提交，与 `cyriltovena/leech@main` 对比；若有新提交会创建或更新一个带 `upstream-sync` 标签的 Issue（同步完成后更新基线并关闭该 Issue）。代码移植仍为手动流程。
+
 ## 当前基线
 
 | 上游 | 版本 / 提交 | 位置 |

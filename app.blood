@@ -25,7 +25,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, SelectAt { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, DrainFocus, Browse, Drive(str), Reveal, OpenFolder, CopyPath, Rescan, Elevate, Lang,
     Duplicates(bool), DupsHere, ScanDups, ScanDupsAll, OpenDup(u64), KeepDup(u64), BackDup, MoveDups,
     PickFolder, CancelScan, AskEmptyTrash, CancelEmptyTrash, ConfirmEmptyTrash, OpenTrash, CheckUpdate, InstallUpdate,
-    Overview, OverviewDrive { path: str, mode: u8 }, SpeedUp }
+    Overview, OverviewDrive { path: str, mode: u8 }, SpeedUp, ToggleSubMft }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -153,6 +153,8 @@ pub struct App {
     overview: bool = false
     /// The active or last scan used the NTFS MFT fast path.
     scan_mft: bool = false
+    /// Opt subfolder scans into MFT when running as administrator; volume roots always prefer MFT.
+    sub_mft: bool = false
     /// Action to start once a scan finishes: 0 none, 2 duplicate scan of the root.
     after_scan: u8 = 0
     /// Last completed whole-drive scan per fixed drive.
@@ -165,7 +167,7 @@ pub struct App {
 
 /// The choices that survive a restart.
 pub fn App.settings(a: App) -> Settings {
-    Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32(), protect: a.protect.clone() }
+    Settings { chinese: a.chinese, has_lang: true, root: a.disk.root.clone(), width: a.w.to_u32(), height: a.h.to_u32(), sub_mft: a.sub_mft, protect: a.protect.clone() }
 }
 
 /// The index of the protect rule covering `path`, if any.
@@ -1247,6 +1249,14 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.armed = false
             a.note = tr(a, "正在请求管理员权限以加速扫描…", "Requesting administrator permission for faster scans…")
             a.jobs.push(.Elevate { root: a.disk.root.clone() })
+        }
+        .ToggleSubMft => {
+            a.sub_mft = !a.sub_mft
+            a.save_requested = true
+            a.note = if a.sub_mft {
+                if a.is_admin { tr(a, "子目录 MFT 加速已开启（下次扫描生效）", "Subfolder MFT on (applies to the next scan)") }
+                else { tr(a, "子目录 MFT 加速已开启（以管理员身份运行时生效）", "Subfolder MFT on (takes effect when running as administrator)") }
+            } else { tr(a, "子目录 MFT 加速已关闭（子目录使用标准扫描）", "Subfolder MFT off (subfolders use standard scan)") }
         }
         .Overview => {
             a.overview = true

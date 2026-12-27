@@ -429,6 +429,43 @@ priv fn test_action(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cm
     move cmds
 }
 
+test "subfolder MFT overview button toggles by both view input and host events" {
+    let a = with_item(.Node)
+    a.overview = true
+    a.picked = .None
+    a.resize(1200.0, 800.0)
+    let w = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let id = ui.key("shell").child("root").child("left").child("overview").child("ovHead").child("subMftOverview")
+    let .Some(r) = w.rect_of(id) else {
+        assert false
+        return
+    }
+    let cx = r.x + r.w * 0.5
+    let cy = r.y + r.h * 0.5
+    w.input_with(mut a, .Down { x: cx, y: cy }, draw, test_action)
+    w.input_with(mut a, .Up { x: cx, y: cy }, draw, test_action)
+    assert a.sub_mft && a.save_requested
+
+    let b = with_item(.Node)
+    b.overview = true
+    b.picked = .None
+    b.resize(1200.0, 800.0)
+    let wb = ui.Scene.open<Msg>(2048, b.w, b.h)
+    let shb = ui.Window.headless(.Dark)
+    let _ = wb.step_with(b, mut shb, ui.OutlineText {}, draw)
+    let ax = (cx * 16.0).to_i32()
+    let ay = (cy * 16.0).to_i32()
+    let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 0, a: ax, b: ay, t_ns: 1_000_000u64 }
+    let up = ui.engine.HostEvent { kind: ui.engine.EV_UP, mods: 0, a: ax, b: ay, t_ns: 20_000_000u64 }
+    provide { ui.WindowHost } {
+        let _ = ui.engine.route_event_dispatch_with(shb, down, mut wb, mut b, draw, test_action)
+        let _ = ui.engine.route_event_dispatch_with(shb, up, mut wb, mut b, draw, test_action)
+    }
+    assert b.sub_mft && b.save_requested
+}
+
 test "the search field edits and clears the map" {
     let a = with_item(.Node)
     a.resize(900.0, 640.0)
@@ -1076,29 +1113,40 @@ test "cancelling a scan keeps what was found and closes the reader" {
 }
 
 test "settings survive a round trip and a missing file" {
-    let parsed = parse_settings("lang=en\nroot=C:/Work/My Files\nwidth=1280\nheight=720\nprotect=C:/Work/Keep\nprotect=D:/Archive\n")
+    let parsed = parse_settings("lang=en\nroot=C:/Work/My Files\nwidth=1280\nheight=720\nsub_mft=1\nprotect=C:/Work/Keep\nprotect=D:/Archive\n")
     assert !parsed.chinese && parsed.has_lang && parsed.root == "C:/Work/My Files" && parsed.width == 1280 && parsed.height == 720
     assert parsed.protect.len() == 2 && parsed.protect[0] == "C:/Work/Keep" && parsed.protect[1] == "D:/Archive"
+    assert parsed.sub_mft
     let again = parse_settings(encode_settings(parsed))
     assert !again.chinese && again.has_lang && again.root == "C:/Work/My Files" && again.width == 1280 && again.height == 720
-    assert again.protect.len() == 2 && again.protect[1] == "D:/Archive"
+    assert again.protect.len() == 2 && again.protect[1] == "D:/Archive" && again.sub_mft
     let broken = parse_settings("lang=fr\nwidth=abc\nheight=999999999999999999999\n")
     assert broken.chinese && broken.has_lang && broken.width == 0 && broken.height == 0
     provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
         let dir = std.r#test.TempDir.with_prefix("veinsettings")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = std.path.join(dir.path(), "nested/settings.txt")
-        save_settings_to(path, Settings { chinese: false, has_lang: true, root: "D:/Data", width: 1200, height: 800, protect: ["D:/Data/Keep"] })
+        save_settings_to(path, Settings { chinese: false, has_lang: true, root: "D:/Data", width: 1200, height: 800, sub_mft: true, protect: ["D:/Data/Keep"] })
         let loaded = load_settings_from(path)
-        assert !loaded.chinese && loaded.has_lang && loaded.root == "D:/Data" && loaded.width == 1200 && loaded.height == 800
+        assert !loaded.chinese && loaded.has_lang && loaded.root == "D:/Data" && loaded.width == 1200 && loaded.height == 800 && loaded.sub_mft
         assert loaded.protect.len() == 1 && loaded.protect[0] == "D:/Data/Keep"
         save_settings_to(path, Settings { chinese: true, has_lang: true, root: "E:/Next", width: 1000, height: 700 })
         let replaced = load_settings_from(path)
-        assert replaced.chinese && replaced.root == "E:/Next" && replaced.protect.len() == 0
+        assert replaced.chinese && replaced.root == "E:/Next" && replaced.protect.len() == 0 && !replaced.sub_mft
         let missing = load_settings_from(std.path.join(dir.path(), "missing.txt"))
         assert missing.chinese && !missing.has_lang && missing.root == ""
         assert !(std.sys.Fs.exists("${path}.tmp") ?? true)
     }
+}
+
+test "overview subfolder MFT toggle updates state and persisted settings" {
+    let a = project_folders()
+    assert !a.sub_mft && !a.settings().sub_mft
+    a.act(.ToggleSubMft)
+    assert a.sub_mft && a.save_requested && a.settings().sub_mft
+    assert parse_settings(encode_settings(a.settings())).sub_mft
+    a.act(.ToggleSubMft)
+    assert !a.sub_mft && !a.settings().sub_mft
 }
 
 test "protected folders are refused across a rescan by path boundary" {
@@ -1513,4 +1561,76 @@ test "cancelling a duplicate scan marks the report and resets on rescan" {
     assert a.dups_state.phase == .Ready && a.dups_state.cancelled && !a.dup_cancel_pending && a.note != ""
     a.act(.ScanDups)
     assert a.dups_state.phase == .Scanning && !a.dups_state.cancelled && !a.dup_cancel_pending && a.note == ""
+}
+
+test "mft root check accepts local drive roots and subfolders only" {
+    assert mft_root_supported("C:\\")
+    assert mft_root_supported("c:\\Users\\me")
+    assert mft_root_supported("D:/code/proj")
+    assert !mft_root_supported("C:")
+    assert !mft_root_supported("C:relative")
+    assert !mft_root_supported("\\\\server\\share")
+    assert !mft_root_supported("\\\\?\\C:\\long")
+    assert !mft_root_supported("/home/me")
+    assert !mft_root_supported("")
+}
+
+test "duplicate hash cache reuses unchanged files and refreshes changed ones" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks, WinScanSys } {
+        let dir = std.r#test.TempDir.with_prefix("veincache")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.text.replace(dir.path(), "\\", "/")
+        let small = "shared-small-payload"
+        std.sys.Fs.write("${root}/a1.bin", std.bytes.of_str(small))?
+        std.sys.Fs.write("${root}/b1.bin", std.bytes.of_str(small))?
+        std.sys.Fs.write("${root}/a2.bin", Vec.filled<u8>(200_000, 65u8))?
+        std.sys.Fs.write("${root}/b2.bin", Vec.filled<u8>(200_000, 65u8))?
+        std.sys.Fs.write("${root}/c2.bin", Vec.filled<u8>(200_000, 66u8))?
+        let cache = DupCache.new()
+        let r1 = find_duplicates_cached(root, DupCtl.new(), mut cache)
+        assert !r1.cancelled && r1.groups.len() == 2
+        assert cache.entries >= 4 && cache.hits == 0
+        let r2 = find_duplicates_cached(root, DupCtl.new(), mut cache)
+        assert r2.groups.len() == 2 && cache.hits >= 4
+        std.sys.Fs.write("${root}/b1.bin", std.bytes.of_str("now-a-different-size"))?
+        let r3 = find_duplicates_cached(root, DupCtl.new(), mut cache)
+        assert r3.groups.len() == 1
+
+        let p = "${root}/a1.bin"
+        let id = path_identity(p)
+        assert id.ino != 0 && id.device != 0
+        let sz = small.len
+        let h_before = cached_full_hash(p, sz, id, mut cache)
+        std.sys.Fs.write(p, Vec.filled<u8>(sz, 90u8))?
+        let later = FolderId { device: id.device, ino: id.ino, seconds: id.seconds + 1, nanos: id.nanos }
+        let before_hits = cache.hits
+        let h_after = cached_full_hash(p, sz, later, mut cache)
+        assert cache.hits == before_hits
+        if h_before is .Some(hb) { if h_after is .Some(ha) { assert ha != hb } else { assert false } } else { assert false }
+        let anon = FolderId { device: id.device, ino: 0, seconds: id.seconds, nanos: id.nanos }
+        let _ = cached_full_hash(p, sz, anon, mut cache)
+        let hits_before_anon = cache.hits
+        let _ = cached_full_hash(p, sz, anon, mut cache)
+        assert cache.hits == hits_before_anon
+    }
+}
+
+test "a project node_modules is cleanup bloat unless its listing skipped entries" {
+    for skipped in [false, true] {
+        let d = Disk.new("/x", 0)
+        let b0 = Batch.new()
+        b0.add_kid_full(1, std.bytes.of_str("proj").view_of(), true, 0, 0, FolderId {}, 8)
+        b0.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+        d.merge(move b0)
+        let b1 = Batch.new()
+        b1.add_kid_full(2, std.bytes.of_str("node_modules").view_of(), true, 0, 0, FolderId {}, 8)
+        b1.listed.push(Listed { id: 1, loose: 0, files: 1, newest: 0, marks: 5, kids_at: 0, kids_end: 1, links_at: 0 })
+        d.merge(move b1)
+        let b2 = Batch.new()
+        b2.listed.push(Listed { id: 2, loose: 100, files: 1, newest: 0, marks: 0, skipped, kids_at: 0, kids_end: 0, links_at: 0 })
+        d.merge(move b2)
+        d.finish()
+        if skipped { assert d.bloat(0) == 0 && d.items.is_empty() }
+        else { assert d.bloat(0) == 100 && d.items.len() == 1 }
+    }
 }
