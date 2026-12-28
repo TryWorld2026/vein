@@ -169,8 +169,19 @@ try {
 
     $buttons = Get-Buttons $script:root
     $named = @($buttons | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Name) })
+    $unnamed = @($buttons | Where-Object { [string]::IsNullOrWhiteSpace($_.Name) })
     Check ($buttons.Count -ge 3) "overview exposes $($buttons.Count) buttons to UIA"
-    Check ($named.Count -eq $buttons.Count) "every button has a non-empty accessible name ($($named.Count)/$($buttons.Count))"
+    Check ($unnamed.Count -eq 0) "every button has a non-empty accessible name ($($named.Count)/$($buttons.Count))"
+    if ($unnamed.Count -gt 0) {
+        $list = ($buttons | ForEach-Object { if ([string]::IsNullOrWhiteSpace($_.Name)) { '<unnamed>' } else { $_.Name } }) -join ' | '
+        Write-Host "    buttons: $list" -ForegroundColor Yellow
+        foreach ($u in $unnamed) {
+            try {
+                $r = $u.Element.Current.BoundingRectangle
+                Write-Host ("    unnamed: enabled={0} offscreen={1} rect={2},{3} {4}x{5}" -f $u.Enabled, $u.Element.Current.IsOffscreen, [math]::Round($r.X), [math]::Round($r.Y), [math]::Round($r.Width), [math]::Round($r.Height)) -ForegroundColor Yellow
+            } catch { }
+        }
+    }
 
     # 2. Language switch through UIA Invoke; names must refresh on the same window.
     $switched = Invoke-Button -Button $langBtn -What "中文"
@@ -236,7 +247,8 @@ try {
     try {
         if (-not $script:proc.HasExited) {
             [void]$script:proc.CloseMainWindow()
-            $closed = $script:proc.WaitForExit(5000)
+            # A background update check can hold the worker join on slow networks (WinHTTP connect timeout 10 s).
+            $closed = $script:proc.WaitForExit(25000)
             if (-not $closed) { $script:proc.Kill() }
         } else { $closed = $true }
     } catch { }

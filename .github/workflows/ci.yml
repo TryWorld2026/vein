@@ -211,6 +211,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      # Optional classic PAT with public_repo scope: when set, tag builds open the WinGet
+      # manifest update PR (vedantmgoyal2009/winget-releaser). Skipped while unset; see docs/winget.md.
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@v8
@@ -272,3 +276,12 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "盘脉 Vein ${GITHUB_REF_NAME#v}" \
             --notes-file release-notes.md
+
+      - name: Publish to WinGet
+        if: ${{ env.WINGET_TOKEN != '' }}
+        uses: vedantmgoyal2009/winget-releaser@v2
+        with:
+          identifier: TryWorld2026.Vein
+          installers-regex: 'Vein-Setup-[0-9.]+\.exe$'
+          max-versions-to-keep: 0
+          token: ${{ secrets.WINGET_TOKEN }}
