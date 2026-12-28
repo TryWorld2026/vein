@@ -6,7 +6,7 @@
 
 ### Fixed
 
-- **静默安装不再在装完后自动启动程序**：Inno Setup 的 `[Run]` 启动项此前没有 `skipifsilent`，导致 `winget` / MDM 等静默安装后仍会拉起一个 GUI 进程，WinGet 的无人值守安装验证（`08. Installation Validation`）因此超时并判定失败；现仅在交互式安装、或安装器收到内置更新器传入的 `/AUTOSTART=1` 时启动程序，内置更新器 `blood_vein_update_install` 已同步传入该参数，升级后仍会自动重新打开窗口。
+- **静默安装不再在装完后自动启动程序**：Inno Setup 的 `[Run]` 启动项此前没有 `skipifsilent`，导致 `winget` / MDM 等静默安装后仍会拉起一个 GUI 进程，WinGet 的无人值守安装验证（`08. Installation Validation`）因此超时并判定失败；现仅在交互式安装、或安装器收到内置更新器传入的 `/AUTOSTART=1` 时启动程序，内置更新器 `blood_vein_update_install` 已同步传入该参数，升级后仍会自动重新打开窗口。（旧版 ≤0.2.7 的更新器不传该参数，因此从 ≤0.2.7 升级到 0.2.8 时更新后需手动打开一次；0.2.8 之后的版本自动重开。）
 - WinGet 清单增补 `AppsAndFeaturesEntries`（`DisplayName: 盘脉 Vein`），与安装器写入的 ARP 项保持一致。
 
 ## [0.2.7] - 2026-12-28
