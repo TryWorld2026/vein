@@ -18,11 +18,15 @@ typedef struct {
     uint64_t size;
     uint64_t ftime;
     uint64_t fn_size;
+    // $STANDARD_INFORMATION FileAttributes carry the real Win32 bits (reparse point, offline, hidden...);
+    // $FILE_NAME flags use a reduced set (e.g. 0x10000000 on directories, no reparse bit).
     uint32_t attrs;
+    uint32_t fn_attrs;
     uint32_t parent_idx;
     uint16_t seq;
     uint8_t dir;
     uint8_t has;
+    uint8_t has_si;
 } RecInfo;
 typedef struct {
     uint32_t base;
@@ -128,7 +132,8 @@ static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t re
                 uint64_t ft = rd64(v + 8);
                 uint32_t at = rd32(v + 32);
                 if (p->info[base].ftime == 0) p->info[base].ftime = ft;
-                if (p->info[base].attrs == 0) p->info[base].attrs = at;
+                p->info[base].attrs = at;
+                p->info[base].has_si = 1;
             }
         } else if (type == 0x30u && !nonres) {
             uint32_t vlen = rd32(a + 16);
@@ -144,8 +149,7 @@ static void parse_record(Parse *p, uint32_t idx, const uint8_t *rec, uint32_t re
                     uint32_t fat = rd32(v + 56);
                     if (p->info[base].ftime == 0 && ft) p->info[base].ftime = ft;
                     if (fsz > p->info[base].fn_size) p->info[base].fn_size = fsz;
-                    // $FILE_NAME flags match Win32 attributes; $STANDARD_INFORMATION can carry stale NTFS bits (e.g. 0x400).
-                    p->info[base].attrs = fat;
+                    if (p->info[base].fn_attrs == 0) p->info[base].fn_attrs = fat;
                     if (p->info[base].parent_idx == 0xFFFFFFFFu) p->info[base].parent_idx = (uint32_t)(parent & MFT_MASK);
                     push_ent(p, base, parent, v + 66, units);
                 }
@@ -375,7 +379,7 @@ int blood_vein_mft_scan(const uint16_t *root_u, uint16_t *out_buf, uint32_t cap)
         RecInfo *ri = &ps.info[e->base];
         uint64_t size = ri->dir ? 0 : (ri->size ? ri->size : ri->fn_size);
         uint64_t ref = ((uint64_t)ri->seq << 48) | (uint64_t)e->base;
-        uint32_t attrs = ri->attrs ? ri->attrs : (ri->dir ? 0x10u : 0x80u);
+        uint32_t attrs = ri->has_si ? ri->attrs : (ri->fn_attrs ? ri->fn_attrs : (ri->dir ? 0x10u : 0x80u));
         // NTFS attribute flags do not carry the directory bit; take it from FILE record flags.
         if (ri->dir) attrs |= 0x10u; else attrs &= ~0x10u;
         if (!wr64(out, ref) || !wr64(out, e->parent_ref) || !wr64(out, size) || !wr64(out, ri->ftime) ||

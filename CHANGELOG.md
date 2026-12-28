@@ -2,6 +2,17 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **CI 真管理员 MFT 等价性校验**：`windows` job 新增 `MFT equivalence (elevated)` 步骤，在管理员 runner 上用包含硬链接、junction、长路径（>260 字符）、含空格/特殊字符/非 ASCII 名称、隐藏文件、空文件、≥1 MB 大文件与 `node_modules` 清理项的夹具运行 `installer/verify-mft.ps1 -Strict -Runs 1`（真实 `--mft` 路径）；原有 `-SkipAdminCheck` 性能门禁步骤保留，继续验证回退契约。
+- **UIA 无障碍验证脚本 `installer/verify-a11y.ps1` 与 CI 步骤**：在隔离的 `%LOCALAPPDATA%` 下启动真实窗口，用 UIA 校验窗口标题、所有按钮的非空无障碍名称、语言切换后名称实时刷新，以及扫描进行中（busy）通过 InvokePattern 点击总览页“子目录 MFT”开关仍能生效并持久化（回归守卫），随后取消扫描并确认窗口正常关闭。
+
+### Fixed
+
+- **修复 MFT 模式把 junction/重解析点目录当作普通文件夹统计的问题**：`$FILE_NAME` 的 flags 字段不携带 Win32 的 `FILE_ATTRIBUTE_REPARSE_POINT`（`0x400`，目录上为 `0x10000000` 等），v0.2.6 改为优先 `$FILE_NAME` flags 后 MFT 会把 junction 计入文件夹数；现以 `$STANDARD_INFORMATION` 的 `FileAttributes` 为准（`$FILE_NAME` 仅作缺少 `$STANDARD_INFORMATION` 时的回退），并保留 `FILE` 记录头目录位强制写入 `0x10`。夹具严格对比与 `C:\Users` 全量严格对比均通过（junction 在 MFT 与 Walker 两侧一致跳过）。
+
 ## [0.2.6] - 2026-12-27
 
 ### Added

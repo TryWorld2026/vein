@@ -13,7 +13,7 @@
 ## 开发环境
 
 - Windows 10/11 x64，显卡支持 Direct3D 12 与 DirectComposition
-- [Blood](https://github.com/anomalyco/blood/releases) `0.0.23` 工具链（CI 使用该版本）
+- [Blood](https://github.com/anomalyco/blood/releases) `0.0.25` 工具链（CI 使用该版本）
 - 可选：Inno Setup 6（构建安装包）、`git` 与 `gh`（Git worktree 检查功能）
 - vendored `pkg/ui` 已包含在 `third_party/blood/`，无需单独安装
 
@@ -34,6 +34,8 @@ blood build -o vein.exe
 - `blood test vein_tests.blood` 全部通过
 - `blood build -o vein.exe` 成功，且 `./vein.exe . --time` 能完成扫描
 - 涉及安装器或发布脚本时，运行 `powershell -ExecutionPolicy Bypass -File installer/build.ps1`（需要 Inno Setup 6）
+- 涉及界面或无障碍时，运行 `powershell -ExecutionPolicy Bypass -File installer/verify-a11y.ps1`（UIA 检查真实窗口按钮名称、语言切换与忙碌态开关）
+- 涉及 MFT 或扫描器时，在管理员 PowerShell 中运行 `powershell -ExecutionPolicy Bypass -File installer/verify-mft.ps1 -Root <目录> -Strict -Runs 1`（`-SkipAdminCheck` 仅校验回退契约）
 
 额外要求：
 

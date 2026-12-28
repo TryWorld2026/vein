@@ -185,6 +185,7 @@ blood check                    # 0 错误
 blood lint *.blood             # 0 警告
 blood test vein_tests.blood    # 运行单元测试
 blood build -o vein.exe
+powershell -ExecutionPolicy Bypass -File installer\verify-a11y.ps1   # 对真实窗口做 UIA 无障碍检查
 ```
 
 - 测试覆盖：布局（squarify）、分类规则、筛选、worktree、Win32 扫描器、`CACHEDIR.TAG`、目录/文件身份核对（句柄级 `FileIdInfo`/`FileBasicInfo`）、文件类型与计数累计、硬链接别名归因与移除、重复检测（内容分组、同大小不同内容、零字节文件）、重复清理（保留选择、硬链接、受保护路径、部分失败、刷新）、移除后子树清理与焦点上移、worktree/Trash/保护规则、路径/大小写规则、快捷键动作、自更新版本与状态处理
@@ -214,7 +215,7 @@ vein/
 ├── update.blood        自更新状态、Release 版本比较与 FFI 封装
 ├── update_win.c        Windows 更新工作线程（WinHTTP Release 查询、安装包下载、SHA-256 校验、启动安装器）
 ├── window_win.c        Windows 窗口外观（暖黑标题栏、水滴图标）与 GUI 子系统入口
-├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本、build.ps1 与 MFT 对照脚本 verify-mft.ps1
+├── installer/          Inno Setup 安装脚本、品牌资源、版本信息脚本、build.ps1、MFT 对照脚本 verify-mft.ps1 与 UIA 无障碍验证脚本 verify-a11y.ps1
 ├── CODE_SIGNING.md     签名状态、构建来源、校验方式与隐私说明
 ├── vein_tests.blood    单元测试
 ├── package.blood       包清单（FFI 符号、依赖）

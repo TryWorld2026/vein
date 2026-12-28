@@ -127,6 +127,64 @@ jobs:
           & .\installer\verify-mft.ps1 -Root $root -SkipAdminCheck -Strict -Runs 1
           if ($LASTEXITCODE -ne 0) { throw "verify-mft.ps1 walker contract check failed ($LASTEXITCODE)" }
 
+      - name: MFT equivalence (elevated)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+          if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The MFT equivalence step needs an elevated runner for the real $MFT path'
+          }
+          $root = Join-Path $env:RUNNER_TEMP 'vein-mft-fixture'
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          # Plain nested tree.
+          for ($d = 0; $d -lt 12; $d++) {
+            $dir = Join-Path $root "d$d"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            for ($f = 0; $f -lt 20; $f++) {
+              [System.IO.File]::WriteAllText((Join-Path $dir "f$f.txt"), ('x' * ($f + 1)))
+            }
+          }
+          # Deep path beyond the 260-character MAX_PATH limit.
+          $deep = $root
+          for ($i = 0; $i -lt 14; $i++) { $deep = Join-Path $deep ("segment-" + ('x' * 18) + $i) }
+          New-Item -ItemType Directory -Force -Path $deep | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $deep 'deep.txt'), 'deep')
+          # Spaces, punctuation and a non-ASCII file name.
+          $odd = Join-Path $root 'names with space & #1'
+          New-Item -ItemType Directory -Force -Path $odd | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $odd 'report 100%.txt'), 'ascii')
+          [System.IO.File]::WriteAllText((Join-Path $odd ("$([char]0x6587)$([char]0x4EF6) report.txt")), 'unicode')
+          # Size classes: empty, small, and >= 1 MB (the direct BIG_FILE path).
+          [System.IO.File]::WriteAllBytes((Join-Path $root 'empty.bin'), [byte[]]@())
+          [System.IO.File]::WriteAllBytes((Join-Path $root 'big.bin'), (New-Object byte[] 1048583))
+          # Hard link: one file identity with two directory entries.
+          $hl = Join-Path $root 'hardlink'
+          New-Item -ItemType Directory -Force -Path $hl | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $hl 'origin.txt'), ('hard link payload ' + ('y' * 4096)))
+          New-Item -ItemType HardLink -Path (Join-Path $hl 'alias.txt') -Target (Join-Path $hl 'origin.txt') | Out-Null
+          # Junction: a reparse point that both scanners must skip.
+          New-Item -ItemType Junction -Path (Join-Path $root 'link-d0') -Target (Join-Path $root 'd0') | Out-Null
+          # Hidden file.
+          $hidden = Join-Path $root 'hidden.dat'
+          [System.IO.File]::WriteAllText($hidden, 'hidden')
+          (Get-Item -LiteralPath $hidden).Attributes = [System.IO.FileAttributes]::Hidden
+          # Bloat marker: package.json beside node_modules.
+          $proj = Join-Path $root 'web'
+          New-Item -ItemType Directory -Force -Path (Join-Path $proj 'node_modules\pkg') | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $proj 'package.json'), '{"name":"fixture"}')
+          [System.IO.File]::WriteAllText((Join-Path $proj 'node_modules\pkg\index.js'), ('x' * 8192))
+          & .\installer\verify-mft.ps1 -Root $root -Strict -Runs 1 -ReportJson (Join-Path $env:RUNNER_TEMP 'vein-mft-report.json')
+          if ($LASTEXITCODE -ne 0) { throw "verify-mft.ps1 MFT equivalence check failed ($LASTEXITCODE)" }
+          Get-Content (Join-Path $env:RUNNER_TEMP 'vein-mft-report.json')
+
+      - name: Accessibility (UIA)
+        shell: pwsh
+        run: |
+          & .\installer\verify-a11y.ps1 -Exe .\vein.exe
+          if ($LASTEXITCODE -ne 0) { throw "verify-a11y.ps1 failed ($LASTEXITCODE)" }
+
       - name: Upload executable artifact
         uses: actions/upload-artifact@v7
         with:

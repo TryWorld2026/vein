@@ -185,6 +185,7 @@ blood check                    # 0 errors
 blood lint *.blood             # 0 warnings
 blood test vein_tests.blood    # run unit tests
 blood build -o vein.exe
+powershell -ExecutionPolicy Bypass -File installer\verify-a11y.ps1   # UIA accessibility checks against the real window
 ```
 
 - Test coverage: layout (squarify), classification rules, filters, worktrees, the Win32 scanner, `CACHEDIR.TAG`, folder/file identity checks (handle-level `FileIdInfo`/`FileBasicInfo`), file types and count accumulation, hard-link alias attribution and removal, duplicate detection (content grouping, lookalikes, zero-byte files), duplicate cleanup (keep selection, hard links, protected paths, partial failures, stale refresh), subtree cleanup and focus lifting after removal, worktree/Trash/protect-rule protection, path/case rules, shortcut actions, and self-update version/state handling
@@ -214,7 +215,7 @@ vein/
 ├── update.blood        self-update state, release version ordering, and FFI wrappers
 ├── update_win.c        Windows update worker (WinHTTP release lookup, installer download, SHA-256 verification, installer launch)
 ├── window_win.c        Windows window chrome (warm-black title bar, droplet icon) and GUI subsystem entry
-├── installer/          Inno Setup script, brand assets, version-stamping script, build.ps1, and verify-mft.ps1 (MFT vs walker check)
+├── installer/          Inno Setup script, brand assets, version-stamping script, build.ps1, verify-mft.ps1 (MFT vs walker check), and verify-a11y.ps1 (UIA accessibility check)
 ├── CODE_SIGNING.md     signing status, provenance, verification, and privacy notes
 ├── vein_tests.blood    unit tests
 ├── package.blood       package manifest (FFI symbols, dependencies)
