@@ -261,8 +261,9 @@ try {
     try {
         if (-not $script:proc.HasExited) {
             [void]$script:proc.CloseMainWindow()
-            # A background update check can hold the worker join on slow networks (WinHTTP connect timeout 10 s).
-            $closed = $script:proc.WaitForExit(25000)
+            # A background update check can hold the worker join on slow networks (WinHTTP timeouts add up to
+            # resolve 10 s + connect 10 s + send 20 s + receive 30 s, plus per-address retries on multi-homed hosts).
+            $closed = $script:proc.WaitForExit(120000)
             if (-not $closed) { $script:proc.Kill() }
         } else { $closed = $true }
     } catch { }
