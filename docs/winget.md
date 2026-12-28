@@ -1,12 +1,13 @@
 # WinGet 分发
 
 - PackageIdentifier：`TryWorld2026.Vein`
-- 当前状态：首次提交 PR 见 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)（`TryWorld2026.Vein` 0.2.7）；合并后后续版本由发布流水线自动更新。
+- 当前状态：首次提交 PR 见 [microsoft/winget-pkgs#519474](https://github.com/microsoft/winget-pkgs/pull/519474)（`TryWorld2026.Vein` 0.2.7）；合并后后续版本由发布流水线自动更新。
 
 ## 首次提交（手动一次）
 
 1. 在 GitHub fork `microsoft/winget-pkgs`（只需一次，`komac` / `wingetcreate` 会复用该 fork）。
-2. 将下面的清单保存到 fork 的 `manifests/k/TryWorld2026/Vein/0.2.7/` 目录（三个必需文件 + 可选 zh-CN，文件名即清单名），提交 PR。
+2. 将下面的清单保存到 fork 的 `manifests/t/TryWorld2026/Vein/0.2.7/` 目录（三个必需文件 + 可选 zh-CN，文件名即清单名），提交 PR。
+   （分区目录按 Authoring.md 是 PackageIdentifier 首字母小写，但 `02. Manifest Validation` 流水线对 `TryWorld2026.Vein` 实际期望 `manifests\t\...`，以校验输出的 expected 路径为准。）
    也可以运行 `wingetcreate submit <目录>`（需安装 [winget-create](https://github.com/microsoft/winget-create)）自动校验并开 PR。
    本地校验：`winget validate --manifest <目录>`。
 
