@@ -1,5 +1,5 @@
 ; 盘脉 · Vein — Inno Setup installer script
-; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.8)
+; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.9)
 
 #define MyAppName "盘脉 Vein"
 #define MyAppPublisher "TryWorld2026"
@@ -7,7 +7,7 @@
 #define MyAppExeName "vein.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.8"
+  #define MyAppVersion "0.2.9"
 #endif
 
 [Setup]

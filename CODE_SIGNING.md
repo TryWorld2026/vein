@@ -2,7 +2,7 @@
 
 Vein currently does **not** provide Authenticode code signing. The project's application to the [SignPath Foundation](https://signpath.org/) was not approved, so releases do not contain a trusted publisher signature.
 
-Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.2.8).
+Do not expect `Status : Valid` from `Get-AuthenticodeSignature`: current `vein.exe` and `Vein-Setup-<version>.exe` artifacts are unsigned (including v0.2.9).
 
 However, every release from v0.2.3 onward also ships `SHA256SUMS.txt.sig`, an ECDSA P-256 signature (SHA-256 digest, DER encoded) over `SHA256SUMS.txt`. The in-app updater verifies this signature against the public key embedded in `update_win.c` before trusting any checksum or downloading an installer. The matching public key is committed as [`release-signing-public.pem`](release-signing-public.pem).
 

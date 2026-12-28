@@ -2,6 +2,12 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.9] - 2026-12-28
+
+### Changed
+
+- 维护版本：无功能变更，更新版本号并端到端验证 0.2.8 起更新器的 `/AUTOSTART=1` 升级后自动重新打开流程与发布流水线。
+
 ## [0.2.8] - 2026-12-28
 
 ### Fixed
