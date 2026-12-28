@@ -1,5 +1,7 @@
 # Vein (盘脉)
 
+[![HOL Blood scan](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fblood%2Fawesome-vein-for-windows)](https://hol.org/registry/blood-lang/awesome-vein-for-windows/trust?utm_source=hol_marketplace&utm_medium=blood_badge&utm_campaign=blood&utm_content=awesome-vein-for-windows&utm_term=awesome_blood)
+
 **English** | [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TryWorld2026/vein/actions/workflows/ci.yml)
