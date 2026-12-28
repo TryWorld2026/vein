@@ -167,9 +167,18 @@ try {
     Check ($null -ne $langBtn) "English overview shows the language button '中文'"
     if ($null -eq $langBtn) { throw "UI did not become ready" }
 
-    $buttons = Get-Buttons $script:root
+    # The a11y tree is rebuilt while the first scan streams progress text; give a transient
+    # mid-update read a couple of retries before calling an unnamed button a defect.
+    $buttons = @()
+    $unnamed = @()
+    $deadline = (Get-Date).AddSeconds(3)
+    do {
+        $buttons = Get-Buttons $script:root
+        $unnamed = @($buttons | Where-Object { [string]::IsNullOrWhiteSpace($_.Name) })
+        if ($unnamed.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
     $named = @($buttons | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Name) })
-    $unnamed = @($buttons | Where-Object { [string]::IsNullOrWhiteSpace($_.Name) })
     Check ($buttons.Count -ge 3) "overview exposes $($buttons.Count) buttons to UIA"
     Check ($unnamed.Count -eq 0) "every button has a non-empty accessible name ($($named.Count)/$($buttons.Count))"
     if ($unnamed.Count -gt 0) {
@@ -178,7 +187,12 @@ try {
         foreach ($u in $unnamed) {
             try {
                 $r = $u.Element.Current.BoundingRectangle
-                Write-Host ("    unnamed: enabled={0} offscreen={1} rect={2},{3} {4}x{5}" -f $u.Enabled, $u.Element.Current.IsOffscreen, [math]::Round($r.X), [math]::Round($r.Y), [math]::Round($r.Width), [math]::Round($r.Height)) -ForegroundColor Yellow
+                $parent = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($u.Element)
+                $pk = ""
+                if ($parent) {
+                    try { $pk = "$($parent.Current.ControlType.ProgrammaticName) name='$($parent.Current.Name)' id=$($parent.Current.AutomationId)" } catch { $pk = "<parent unavailable>" }
+                }
+                Write-Host ("    unnamed: enabled={0} offscreen={1} rect={2},{3} {4}x{5} parent=({6})" -f $u.Enabled, $u.Element.Current.IsOffscreen, [math]::Round($r.X), [math]::Round($r.Y), [math]::Round($r.Width), [math]::Round($r.Height), $pk) -ForegroundColor Yellow
             } catch { }
         }
     }
