@@ -2,6 +2,17 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.10] - 2026-12-28
+
+### Added
+
+- **HOL Blood 扫描接入 CI**：新增 `.github/workflows/blood-scan.yml`，在推送 `main`、推送 `v*` 标签和 PR 时运行 `hashgraph-online/blood-scanner`（action v0.12.2，锁 commit）；启用 `report_to_hol: true` 上报扫描结果（路径、行号、findings，不含文件内容），`v*` 标签的报告会请 HOL 对 release 做独立检查。
+- `workspace.blood` 固定 `toolchain: "0.0.25"`；`package.blood` 增加 `version: "0.2.10"`（Blood 编译器据此写入 PE `VERSIONINFO`，与 `stamp-version.ps1` 一致），消除 HOL 扫描的 `TOOLCHAIN_UNPINNED` 与 `VERSION_MISSING` 提示。
+
+### Changed
+
+- 版本号升至 0.2.10（README、CODE_SIGNING 同步）；WinGet 首次提交仍为 0.2.8 清单（`microsoft/winget-pkgs#519474`）。
+
 ## [0.2.9] - 2026-12-28
 
 ### Changed

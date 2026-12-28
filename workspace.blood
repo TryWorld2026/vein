@@ -1,2 +1,3 @@
 Workspace {
+    toolchain: "0.0.25"
     members: [".", "third_party/blood/pkg/abi", "third_party/blood/pkg/ui", "third_party/blood/pkg/ui/authority", "third_party/blood/pkg/ui/doc", "third_party/blood/pkg/ui/handoff", "third_party/blood/pkg/ui/render_plan", "third_party/blood/pkg/ui/tokens", "third_party/blood/pkg/verify"] }

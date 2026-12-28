@@ -3,10 +3,12 @@ name: Blood scan
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   scan:
@@ -21,3 +23,4 @@ jobs:
           plugin_dir: .
           min_score: 0
           fail_on_severity: high
+          report_to_hol: true
