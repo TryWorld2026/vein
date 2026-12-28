@@ -1,5 +1,5 @@
 ; 盘脉 · Vein — Inno Setup installer script
-; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.7)
+; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.8)
 
 #define MyAppName "盘脉 Vein"
 #define MyAppPublisher "TryWorld2026"
@@ -7,7 +7,7 @@
 #define MyAppExeName "vein.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.7"
+  #define MyAppVersion "0.2.8"
 #endif
 
 [Setup]
@@ -90,4 +90,15 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFile
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\vein.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall; Check: ShouldAutoLaunch
+
+[Code]
+function ShouldAutoLaunch(): Boolean;
+begin
+  // Silent installs (e.g. WinGet unattended validation, MDM deployment) must not
+  // leave a running GUI app behind. The in-app updater passes /AUTOSTART=1 so the
+  // window reopens after an upgrade.
+  Result := not WizardSilent;
+  if WizardSilent and (ExpandConstant('{param:AUTOSTART|0}') = '1') then
+    Result := True;
+end;

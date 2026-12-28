@@ -498,7 +498,7 @@ int32_t blood_vein_update_install(const wchar_t *tag) {
     for (int i = 0; i < 32; i++) if (actual[i] != g_expected[i]) return -8;
     wchar_t cmd[2048];
     if (swprintf(cmd, sizeof(cmd) / sizeof(cmd[0]),
-                 L"\"%ls\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS", g_installer) < 0) return -9;
+                 L"\"%ls\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /AUTOSTART=1", g_installer) < 0) return -9;
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     memset(&si, 0, sizeof(si));

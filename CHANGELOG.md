@@ -2,6 +2,13 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.8] - 2026-12-28
+
+### Fixed
+
+- **静默安装不再在装完后自动启动程序**：Inno Setup 的 `[Run]` 启动项此前没有 `skipifsilent`，导致 `winget` / MDM 等静默安装后仍会拉起一个 GUI 进程，WinGet 的无人值守安装验证（`08. Installation Validation`）因此超时并判定失败；现仅在交互式安装、或安装器收到内置更新器传入的 `/AUTOSTART=1` 时启动程序，内置更新器 `blood_vein_update_install` 已同步传入该参数，升级后仍会自动重新打开窗口。
+- WinGet 清单增补 `AppsAndFeaturesEntries`（`DisplayName: 盘脉 Vein`），与安装器写入的 ARP 项保持一致。
+
 ## [0.2.7] - 2026-12-28
 
 ### Added
