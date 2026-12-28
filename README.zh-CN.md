@@ -235,6 +235,7 @@ vein/
 - [docs/windows-feasibility.md](docs/windows-feasibility.md) — 原版深度分析与 Windows 移植可行性
 - [docs/upstream.md](docs/upstream.md) — 上游版本基线、Blood 补丁清单、下次同步步骤
 - [docs/winget.md](docs/winget.md) — WinGet 包清单、首次提交步骤与后续版本自动更新
+- [docs/benchmarks.md](docs/benchmarks.md) — NTFS MFT 与 Win32 Walker 扫描性能及准确度基准
 - [CODE_SIGNING.md](CODE_SIGNING.md) — 签名状态、构建来源与 SHA-256 校验方式
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境、测试要求、提交规范与审查流程
 - [SECURITY.md](SECURITY.md) — 漏洞报告渠道、支持版本与安全边界

@@ -235,6 +235,7 @@ vein/
 - [docs/windows-feasibility.md](docs/windows-feasibility.md) — original analysis and Windows port feasibility
 - [docs/upstream.md](docs/upstream.md) — upstream baselines, Blood patch list, next sync steps
 - [docs/winget.md](docs/winget.md) — WinGet package manifests, first submission, and automatic release updates
+- [docs/benchmarks.md](docs/benchmarks.md) — MFT vs Win32 walker scan benchmark and accuracy results
 - [CODE_SIGNING.md](CODE_SIGNING.md) — signing status, provenance, and SHA-256 verification
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, test requirements, commit conventions, and review process
 - [SECURITY.md](SECURITY.md) — vulnerability reporting, supported versions, and security boundaries
