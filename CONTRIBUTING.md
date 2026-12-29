@@ -60,3 +60,9 @@ blood build -o vein.exe
 - 所有 PR 需要维护者审查并通过 CI（`windows` job）后才能合并。
 - 维护者可能要求补充测试、拆分变更或调整安全行为说明。
 - 签名状态与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。当前 Release 不提供 Authenticode 签名；所有 Release 由 GitHub Actions 从仓库中已审查的提交生成，不接受未审查的本地二进制。
+
+### 维护者流程
+
+- `main` 已启用分支保护（含 `enforce_admins`）：所有改动（含版本号与 CHANGELOG）都通过 PR 合入，禁止直接推送与 force push。
+- PR 需要与 `main` 同步并通过 `windows` 检查；可使用 `gh pr merge --auto --squash` 在检查通过后自动合并。
+- 合并后在工作区的 `main` 上于合并提交打 `v*` 标签并推送，触发 Release 工作流。
