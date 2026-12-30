@@ -272,3 +272,6 @@ Bug reports, feature suggestions, and pull requests are welcome:
 ## License
 
 - This project ports and reuses the architecture and design of [Leech](https://github.com/cyriltovena/leech) (MIT); `LICENSE` is the original project license. Vendored Blood code is licensed under `third_party/blood/LICENSE`; release packages include `THIRD_PARTY_NOTICES.md` summarizing third-party licenses.
+
+
+[![BloodPkg](https://bloodpkg.org/badge/tryworld2026/vein.svg)](https://bloodpkg.org/pkg/tryworld2026/vein/)
