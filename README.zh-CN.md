@@ -12,7 +12,7 @@
 - 仓库：<https://github.com/TryWorld2026/vein>
 - 界面语言：首次启动跟随 Windows 显示语言；记住用户选择；可通过顶栏或 `VEIN_LANG` 切换
 - 目标平台：Windows 10/11 x64
-- 上游基线：Leech `main` @ `0ce413d1`（Windows 相关修复已同步），Blood 工具链 `0.0.25` + vendored `pkg/ui`（`5103af7e`，Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
+- 上游基线：Leech `main` @ `3726081e`（Windows 相关修复已同步），Blood 工具链 `0.0.25` + vendored `pkg/ui`（`5103af7e`，Win32 / DirectComposition / Direct3D 12 / DirectWrite / UIA）
 
 ## 下载
 
@@ -24,10 +24,10 @@ Windows 10/11 x64 安装包与可执行文件见 [Releases](https://github.com/T
 每个 Release 附带 `SHA256SUMS.txt`，可核对下载文件的 SHA-256：
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.11.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.12.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-当前 v0.2.11 构建未做 Authenticode 签名（SignPath Foundation 申请未通过），但每个 Release 附带 `SHA256SUMS.txt` 的 ECDSA P-256 签名（`SHA256SUMS.txt.sig`），内置更新器会自动验签；首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
+当前 v0.2.12 构建未做 Authenticode 签名（SignPath Foundation 申请未通过），但每个 Release 附带 `SHA256SUMS.txt` 的 ECDSA P-256 签名（`SHA256SUMS.txt.sig`），内置更新器会自动验签；首次运行可能被 SmartScreen 提示为“Windows 已保护你的电脑”：点击“更多信息”→“仍要运行”即可。签名状态、构建来源与校验方式见 [CODE_SIGNING.md](CODE_SIGNING.md)。
 
 ## 代码签名与校验
 
@@ -67,7 +67,7 @@ Vein 当前 Release 不提供 Authenticode 代码签名；SignPath Foundation �
 
 ## 与 Leech 的关系
 
-Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `0ce413d1`。差异集中在平台层：
+Vein 不是重写界面风格的仿制品，而是把 Leech 的逻辑与界面代码（`app`、`bloat`、`bulk`、`disk`、`flow`、`look`、`map`、`shots`、`worktrees`、`liquid` 等）移植到 Windows，并跟随上游 `3726081e`。差异集中在平台层：
 
 | 方面 | Leech（macOS） | Vein（Windows） |
 |---|---|---|
@@ -94,13 +94,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.11 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # 重建 vein.exe（写入 0.2.12 PE 版本信息）、安装包与 dist/SHA256SUMS.txt（需 Inno Setup 6）
 ```
 
 单独构建并运行 `vein.exe` 时，可用 `installer/stamp-version.ps1` 写入 PE 版本信息：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.11
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.12
 ```
 
 推送 `v*` 标签会触发 CI 执行检查、测试、构建、版本写入、生成 `SHA256SUMS.txt` 并自动创建 GitHub Release。

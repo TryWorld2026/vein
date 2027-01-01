@@ -2,6 +2,18 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.12] - 2027-01-01
+
+### Fixed
+
+- **worktree 检查更稳健**：识别带尾部 `/` 的 GitHub origin；`git status` 的 stderr 警告或超时不再被当作干净/完整检查，而是保守显示“本地状态不完整 / 检查未完成”；处理 detached HEAD 与无法确认分支，并将缺少 origin 与 Git 失败分开提示。
+- **部分扫描报告**：新增跳过条目计数，面板、空地图与 `--time` 输出显示部分扫描的跳过/读取错误统计；Windows 根扫描不完整时不再列出不完整的 worktree 条目。
+
+### Changed
+
+- **上游基线更新**：评估并选择性同步 Leech `0ce413d1` → `3726081e`（120 个提交），仅并入与 Vein 架构契合的缺陷修复；保留原生 MFT/walker、HLSL 着色器、文件夹选择器、更新器与回收站安全模型。
+- 文档校正 Blood 工具链基线为 `0.0.25`（与 `workspace.blood` / CI 一致）。
+
 ## [0.2.11] - 2026-12-28
 
 ### Changed
