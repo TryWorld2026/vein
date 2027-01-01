@@ -190,6 +190,7 @@ priv fn review_text(a: App, s: str) -> str {
     if s == "Unknown branch" { return "未知分支" }
     if s == "Detached HEAD" { return "分离的 HEAD" }
     if s == "Local state unknown" { return "本地状态未知" }
+    if s == "Local state incomplete" { return "本地状态不完整" }
     if s == "Clean" { return "干净" }
     if s == "Ignored files present" { return "有被忽略的文件" }
     if s == "Local changes or untracked files" { return "有本地改动或未跟踪文件" }
@@ -200,6 +201,7 @@ priv fn review_text(a: App, s: str) -> str {
     if s == "At a GitHub branch tip · live" { return "位于 GitHub 分支末端 · 实时" }
     if s == "PR not checked" { return "未检查 PR" }
     if s == "No GitHub origin" { return "没有 GitHub remote" }
+    if s == "GitHub origin unknown" { return "无法确定 GitHub remote" }
     if s == "GitHub unavailable · check gh" { return "GitHub 不可用 · 请检查 gh" }
     if s == "No PR for this commit" { return "该提交没有 PR" }
     if s == "No exact PR head" { return "没有匹配的 PR head" }
@@ -462,7 +464,10 @@ priv fn fold_menu(a: App, mut v: ui.View<Msg>, w: f32) {
 priv fn map(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let full = ui.Rect.new(0.0, 0.0, w, h)
     if a.cells.is_empty() && !a.reading && !(a.flow.spread > 0.0 && !a.flow.layers.is_empty()) {
-        let text = if a.matches_only { tr(a, "这里没有匹配项。请重置筛选或选择上级文件夹。", "No matches here. Reset the filters or choose a parent folder.") } else if a.disk.bytes(a.focus) == 0 { tr(a, "没有可显示的文件", "No files to show") } else { tr(a, "小文件共 ${size_text(a.disk.bytes(a.focus))}", "${size_text(a.disk.bytes(a.focus))} in small files") }
+        let text = if a.matches_only { tr(a, "这里没有匹配项。请重置筛选或选择上级文件夹。", "No matches here. Reset the filters or choose a parent folder.") }
+            else if a.disk.bytes(a.focus) > 0 { tr(a, "小文件共 ${size_text(a.disk.bytes(a.focus))}", "${size_text(a.disk.bytes(a.focus))} in small files") }
+            else if std.os.target_os() == 2 && a.disk.nodes[a.focus.to_u64()].incomplete { tr(a, "部分扫描 · 此处没有可用的文件大小", "Partial scan · no file sizes available here") }
+            else { tr(a, "没有可显示的文件", "No files to show") }
         let f = ui.Font.sized(15.0, ui.FACE_MEDIUM)
         let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new((w - v.measure_text(text, f)) * 0.5, h * 0.5, w, 24.0), color: ink(BONE, 0.76), font: f })
         return
@@ -712,7 +717,10 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
         tube(a, d, mut v, inner)
         v.spacer("sb", .Fill, .Fixed(8.0))
         trash_bar(a, mut v, inner)
-        v.spacer("s1", .Fill, .Fixed(10.0))
+        if std.os.target_os() == 2 && !a.reading && d.nodes[0].incomplete {
+            v.text("coverage", tr(a, "部分扫描 · ${count_text(d.skipped)} 个跳过 · ${count_text(d.denied)} 个错误", "Partial scan · ${count_text(d.skipped)} with skips · ${count_text(d.denied)} with errors"), font(mut v, 12.0, ui.FACE_MEDIUM, 0.9))
+            v.spacer("s1", .Fill, .Fixed(6.0))
+        } else { v.spacer("s1", .Fill, .Fixed(10.0)) }
         if a.reading {
             v.scroll("scanKinds", ui.Box { w: .Fixed(inner), h: .Fill }) { mut v => kinds(a, d, mut v, inner) }
             return

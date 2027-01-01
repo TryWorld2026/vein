@@ -9,8 +9,17 @@ Vein 是 [Leech](https://github.com/cyriltovena/leech) 的 Windows 移植，并�
 
 | 上游 | 版本 / 提交 | 位置 |
 |---|---|---|
-| `cyriltovena/leech` | `main` @ `0ce413d1`（2026-12-25，已复核 23 个提交） | 纯逻辑与界面代码移植到仓库根目录 `*.blood` |
-| `anomalyco/blood` | 工具链 `0.0.23`（tag `f3fc22cb`）；vendored 包基线 `5103af7e`（0.0.22 时期；默认分支现为 `dev`） | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
+| `cyriltovena/leech` | `main` @ `3726081e`（2027-01-01，已评估 120 个提交） | 纯逻辑与界面代码移植到仓库根目录 `*.blood` |
+| `anomalyco/blood` | 工具链 `0.0.25`（CI 与 `workspace.blood` 固定）；vendored 包基线 `5103af7e`（0.0.22 时期；默认分支现为 `dev`） | 裁剪 vendored 到 `third_party/blood/pkg/`（`abi`、`verify`、`ui`、`ui.{authority,doc,handoff,render_plan,tokens}`） |
+
+## 2027-01-01 上游同步评估（0ce413d1 → 3726081e）
+
+已评估上游 120 个提交 / 64 个文件；本次只并入与 Vein 架构契合的缺陷修复，不引入平台专属、重复实现或纯功能增量：
+
+- `30f24a2` / `0bf0927`（选择性移植）：worktree 的 GitHub origin 尾部斜杠识别、git status 警告/超时/不完整结果与 detached HEAD 判定；保留 Vein 的 PATH `git`/`gh` 调用。
+- `ab77cf4` / `8a14ccc`（适配）：部分扫描的 `skipped` 计数、面板与 `--time` 提示、不完整 worktree 过滤；保留 Vein 原生 MFT/walker 与中英文 i18n。
+
+未移植：Windows Direct3D 着色器（`direct3d.blood`/`packaging/material_windows.c`）、文件夹选择器、Transfusion 自动更新、NTFS 缓存复核、Cargo target 配置解析、图标/版本资源等——Vein 已有等价或更完整的本地实现，或属于新功能；macOS/Linux 打包、菜单栏、Vulkan/WGSL 与站点/CI 变更不适用。
 
 ## 2026-12-25 同步记录（6134bd2b → 0ce413d1）
 

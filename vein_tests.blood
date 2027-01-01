@@ -577,6 +577,8 @@ test "worktrees and their caches are separate scopes, Git checks are read only" 
 
 test "GitHub matches the exact commit and refuses other hosts" {
     assert github_slug("git@github.com:org/repo.git") == Option.Some("org/repo")
+    assert github_slug("https://github.com/org/repo/") == Option.Some("org/repo")
+    assert github_slug("git@github.com:org/repo.git/") == Option.Some("org/repo")
     assert github_slug("https://github.com/../repo").is_none()
     assert github_slug("https://other.invalid/org/repo").is_none()
     assert pr_status("abc\tmerged\t12", "def") == "No exact PR head"
@@ -773,7 +775,7 @@ test "skipped entries protect ancestor caches without counting as denied" {
     d.merge(move cache)
     d.merge(one(0, 1, 100))
     d.finish()
-    assert d.denied == 0 && d.bytes(1) == 17
+    assert d.denied == 0 && d.skipped == 1 && d.bytes(1) == 17
     assert d.items.is_empty() && !d.can_trash(1)
 }
 
@@ -784,7 +786,21 @@ test "a skipped root listing does not turn the scan root into system" {
     b.listed[0].skipped = true
     d.merge(move b)
     d.finish()
-    assert d.nodes[0].role == PROJECT && d.nodes[0].incomplete
+    assert d.nodes[0].role == PROJECT && d.nodes[0].incomplete && d.skipped == 1
+}
+
+test "partial Windows scans hide incomplete worktrees from review" {
+    let d = Disk.new("C:\\", 0)
+    d.merge(one(0, 1, 0))
+    let tree = one(1, 2, 10)
+    tree.listed[0].marks = GIT | LINKED
+    d.merge(move tree)
+    let child = one(2, NONE, 5)
+    child.listed[0].skipped = true
+    d.merge(move child)
+    d.finish()
+    assert d.nodes[0].incomplete && d.skipped == 1 && d.trees.is_empty()
+    assert d.items.is_empty()
 }
 
 test "an independent checkout protects the enclosing cache but not its siblings" {
