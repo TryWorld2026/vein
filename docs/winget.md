@@ -1,12 +1,12 @@
 # WinGet 分发
 
 - PackageIdentifier：`TryWorld2026.Vein`
-- 当前状态：首次提交 PR 见 [microsoft/winget-pkgs#519474](https://github.com/microsoft/winget-pkgs/pull/519474)（`TryWorld2026.Vein` 0.2.8）；合并后后续版本由发布流水线自动更新。
+- 当前状态：首次提交 PR 见 [microsoft/winget-pkgs#519474](https://github.com/microsoft/winget-pkgs/pull/519474)（`TryWorld2026.Vein` 0.2.13）；合并后后续版本由发布流水线自动更新。
 
 ## 首次提交（手动一次）
 
 1. 在 GitHub fork `microsoft/winget-pkgs`（只需一次，`komac` / `wingetcreate` 会复用该 fork）。
-2. 将下面的清单保存到 fork 的 `manifests/t/TryWorld2026/Vein/0.2.8/` 目录（三个必需文件 + 可选 zh-CN，文件名即清单名），提交 PR。
+2. 将下面的清单保存到 fork 的 `manifests/t/TryWorld2026/Vein/0.2.13/` 目录（三个必需文件 + 可选 zh-CN，文件名即清单名），提交 PR。
    （分区目录按 Authoring.md 是 PackageIdentifier 首字母小写，但 `02. Manifest Validation` 流水线对 `TryWorld2026.Vein` 实际期望 `manifests\t\...`，以校验输出的 expected 路径为准。）
    也可以运行 `wingetcreate submit <目录>`（需安装 [winget-create](https://github.com/microsoft/winget-create)）自动校验并开 PR。
    本地校验：`winget validate --manifest <目录>`。
@@ -16,7 +16,7 @@
 ```yaml
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
 PackageIdentifier: TryWorld2026.Vein
-PackageVersion: 0.2.8
+PackageVersion: 0.2.13
 DefaultLocale: en-US
 ManifestType: version
 ManifestVersion: 1.6.0
@@ -27,7 +27,7 @@ ManifestVersion: 1.6.0
 ```yaml
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: TryWorld2026.Vein
-PackageVersion: 0.2.8
+PackageVersion: 0.2.13
 InstallerLocale: en-US
 InstallerType: inno
 Scope: user
@@ -39,11 +39,11 @@ UpgradeBehavior: install
 InstallerSwitches:
   Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
   SilentWithProgress: /SILENT /SUPPRESSMSGBOXES /NORESTART
-ReleaseDate: '2026-12-28'
+ReleaseDate: '2027-01-02'
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/TryWorld2026/vein/releases/download/v0.2.8/Vein-Setup-0.2.8.exe
-    InstallerSha256: D4708474AADD5BEB4143C58D28146C1E13D218AE3B9FE19FDC6299F3143F1E22
+    InstallerUrl: https://github.com/TryWorld2026/vein/releases/download/v0.2.13/Vein-Setup-0.2.13.exe
+    InstallerSha256: 53C01C5DD2D5508F38D00F8531AF027007763582F05E50246E9F7AD594ABC857
 AppsAndFeaturesEntries:
   - DisplayName: 盘脉 Vein
     Publisher: TryWorld2026
@@ -56,7 +56,7 @@ ManifestVersion: 1.6.0
 ```yaml
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: TryWorld2026.Vein
-PackageVersion: 0.2.8
+PackageVersion: 0.2.13
 PackageLocale: en-US
 Publisher: TryWorld2026
 PublisherUrl: https://github.com/TryWorld2026
@@ -77,7 +77,7 @@ Tags:
   - ntfs
   - recycle-bin
   - win32
-ReleaseNotesUrl: https://github.com/TryWorld2026/vein/releases/tag/v0.2.8
+ReleaseNotesUrl: https://github.com/TryWorld2026/vein/releases/tag/v0.2.13
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
 ```
@@ -87,7 +87,7 @@ ManifestVersion: 1.6.0
 ```yaml
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
 PackageIdentifier: TryWorld2026.Vein
-PackageVersion: 0.2.8
+PackageVersion: 0.2.13
 PackageLocale: zh-CN
 Publisher: TryWorld2026
 PublisherUrl: https://github.com/TryWorld2026
@@ -108,7 +108,7 @@ Tags:
   - ntfs
   - recycle-bin
   - win32
-ReleaseNotesUrl: https://github.com/TryWorld2026/vein/releases/tag/v0.2.8
+ReleaseNotesUrl: https://github.com/TryWorld2026/vein/releases/tag/v0.2.13
 ManifestType: locale
 ManifestVersion: 1.6.0
 ```
