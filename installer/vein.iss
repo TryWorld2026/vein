@@ -1,5 +1,5 @@
 ; 盘脉 · Vein — Inno Setup installer script
-; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.12)
+; Build: ISCC.exe installer\vein.iss   (override version: /DMyAppVersion=0.2.13)
 
 #define MyAppName "盘脉 Vein"
 #define MyAppPublisher "TryWorld2026"
@@ -7,7 +7,7 @@
 #define MyAppExeName "vein.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.12"
+  #define MyAppVersion "0.2.13"
 #endif
 
 [Setup]
@@ -29,7 +29,8 @@ DefaultDirName={autopf}\Vein
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog commandline
+; Silent installs (WinGet validation, MDM) must not block on the install-mode dialog.
+PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0

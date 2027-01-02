@@ -38,7 +38,7 @@ InstallModes:
 UpgradeBehavior: install
 InstallerSwitches:
   Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-  SilentWithProgress: /SILENT /NORESTART
+  SilentWithProgress: /SILENT /SUPPRESSMSGBOXES /NORESTART
 ReleaseDate: '2026-12-28'
 Installers:
   - Architecture: x64
@@ -113,7 +113,7 @@ ManifestType: locale
 ManifestVersion: 1.6.0
 ```
 
-> 静默安装注意：安装器的 `[Run]` 启动项带 `Check: ShouldAutoLaunch`，只有在交互式安装或收到 `/AUTOSTART=1`（内置更新器专用）时才会在装完后启动程序；`winget` 的静默安装不会再留下 GUI 进程，否则 `08. Installation Validation` 会以 `Validation-Unattended-Failed` 超时失败。
+> 静默安装注意：安装器的 `[Run]` 启动项带 `Check: ShouldAutoLaunch`，只有在交互式安装或收到 `/AUTOSTART=1`（内置更新器专用）时才会在装完后启动程序；`winget` 的静默安装不会再留下 GUI 进程，否则 `08. Installation Validation` 会以 `Validation-Unattended-Failed` 超时失败。`PrivilegesRequiredOverridesAllowed` 仅允许 `commandline`，不再弹安装模式对话框；清单的 `Silent` 与 `SilentWithProgress` 也都带 `/SUPPRESSMSGBOXES`。
 
 ## 后续版本自动更新
 
