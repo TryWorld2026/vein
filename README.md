@@ -27,10 +27,10 @@ Windows 10/11 x64 installers and executables are published on [Releases](https:/
 Every release includes `SHA256SUMS.txt` for verifying SHA-256 checksums:
 
 ```powershell
-(Get-FileHash .\Vein-Setup-0.2.12.exe -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\Vein-Setup-0.2.13.exe -Algorithm SHA256).Hash.ToLower()
 ```
 
-Current v0.2.12 builds are not Authenticode-signed (the SignPath Foundation application was not approved); each release also ships an ECDSA P-256 signature over `SHA256SUMS.txt` (`SHA256SUMS.txt.sig`), verified automatically by Vein's updater. On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
+Current v0.2.13 builds are not Authenticode-signed (the SignPath Foundation application was not approved); each release also ships an ECDSA P-256 signature over `SHA256SUMS.txt` (`SHA256SUMS.txt.sig`), verified automatically by Vein's updater. On first launch Windows SmartScreen may show "Windows protected your PC": choose "More info" → "Run anyway". See [CODE_SIGNING.md](CODE_SIGNING.md) for signing status, provenance, and verification.
 
 ## Code signing and verification
 
@@ -97,13 +97,13 @@ blood check
 blood lint *.blood
 blood test vein_tests.blood
 blood build -o vein.exe
-powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.12 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
+powershell -ExecutionPolicy Bypass -File installer/build.ps1   # rebuild vein.exe (writes 0.2.13 PE version info), installer, and dist/SHA256SUMS.txt (requires Inno Setup 6)
 ```
 
 To stamp PE version information separately when building and running `vein.exe`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.12
+powershell -ExecutionPolicy Bypass -File installer/stamp-version.ps1 -Exe vein.exe -Version 0.2.13
 ```
 
 Pushing a `v*` tag triggers CI to run checks, tests, build, stamp version information, generate `SHA256SUMS.txt`, and create a GitHub Release.

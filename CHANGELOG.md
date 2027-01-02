@@ -2,6 +2,16 @@
 
 本项目的显著变更记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.13] - 2027-01-02
+
+### Fixed
+
+- **修复 WinGet 静默安装被“安装模式”对话框阻塞的问题**：`installer/vein.iss` 移除 `PrivilegesRequiredOverridesAllowed` 中的 `dialog`，只保留 `commandline`；此前允许 `dialog` 时，未带 `/SUPPRESSMSGBOXES` 的静默安装会停在安装模式选择框，导致 WinGet 的 `08. Installation Validation` 长时间超时。`/ALLUSERS` 与 `/CURRENTUSER` 仍可通过命令行覆盖。
+
+### Changed
+
+- 版本号升至 `0.2.13`（`package.blood`、安装器脚本、README 中英文、`CODE_SIGNING.md` 同步）。
+
 ## [0.2.12] - 2027-01-01
 
 ### Fixed
